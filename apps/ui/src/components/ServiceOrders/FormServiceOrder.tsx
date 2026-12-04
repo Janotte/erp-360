@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 
 import { PersonSearchSelect } from '@/components/Persons/PersonSearchSelect';
 import { BillingDocumentNote } from '@/components/ServiceOrders/BillingDocumentNote';
+import { paymentAmountsForTotalChange } from '@/components/ServiceOrders/paymentFit';
 import {
   decimalInputHandlers,
   decimalToApi,
@@ -580,6 +581,8 @@ export function FormServiceOrder() {
   const [sendingNfse, setSendingNfse] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const amountTouched = useRef(false);
+  const fittedPaymentTotal = useRef<number | null>(null);
+  const syncedDraft = useRef<Draft | null>(null);
 
   const settings = useQuery({
     queryKey: ['settings', 'service-order'],
@@ -623,7 +626,10 @@ export function FormServiceOrder() {
   });
 
   useEffect(() => {
-    if (order.data) setDraft(draftFromOrder(order.data));
+    if (!order.data) return;
+    const next = draftFromOrder(order.data);
+    syncedDraft.current = next;
+    setDraft(next);
   }, [order.data]);
 
   useEffect(() => {
@@ -701,28 +707,31 @@ export function FormServiceOrder() {
     setAllocationAmount(remaining > 0 ? maskCurrencyInput(String(remaining)) : '');
   }, [draft]);
 
-  /** Após estorno/alteração de itens, o plano antigo não pode travar o salvamento nem a reentrega. */
+  /**
+   * Depois de estorno ou mudança de itens, o plano antigo não pode travar o salvamento.
+   * Digitar o valor de uma parcela não muda o total e não pode reescrever o campo.
+   */
   useEffect(() => {
     if (!draft) return;
+    const total = orderTotal(draft).totalAmount;
+    if (draft === syncedDraft.current) {
+      fittedPaymentTotal.current = total;
+      return;
+    }
     const status = order.data?.status;
     if (status === 'delivered' || status === 'cancelled') return;
-    if (draft.payments.length === 0) return;
-
-    const total = orderTotal(draft).totalAmount;
-    const amounts = draft.payments.map((row) => decimalToCents(row.amount));
-    const allocated = amounts.reduce((sum, value) => sum + value, 0);
-
-    let nextAmounts: number[] | null = null;
-    if (draft.payments.length === 1) {
-      if (amounts[0] !== total) nextAmounts = [Math.max(0, total)];
-    } else if (allocated > total && allocated > 0) {
-      const scaled = amounts.map((amount) => Math.floor((amount * total) / allocated));
-      const head = scaled.slice(0, -1).reduce((sum, value) => sum + value, 0);
-      scaled[scaled.length - 1] = Math.max(0, total - head);
-      nextAmounts = scaled;
+    if (draft.payments.length === 0) {
+      fittedPaymentTotal.current = total;
+      return;
     }
+
+    const nextAmounts = paymentAmountsForTotalChange(
+      draft.payments.map((row) => decimalToCents(row.amount)),
+      fittedPaymentTotal.current,
+      total,
+    );
+    fittedPaymentTotal.current = total;
     if (!nextAmounts) return;
-    if (nextAmounts.every((amount, index) => amount === amounts[index])) return;
 
     setDraft((current) => {
       if (!current || current.payments.length !== nextAmounts.length) return current;

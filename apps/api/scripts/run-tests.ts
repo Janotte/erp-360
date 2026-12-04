@@ -79,6 +79,7 @@ const child = spawn(
     'test/nfse-list.integration.test.ts',
     '../ui/src/components/ServiceOrders/serviceOrderDocument.test.ts',
     '../ui/src/components/ServiceOrders/serviceOrderDecimal.test.ts',
+    '../ui/src/components/ServiceOrders/paymentFit.test.ts',
     'test/settlement.integration.test.ts',
   ],
   {
