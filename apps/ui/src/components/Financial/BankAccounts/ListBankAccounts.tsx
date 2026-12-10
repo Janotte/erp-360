@@ -45,7 +45,7 @@ import { TransferModal, type TransferMode } from './TransferModal';
 
 const accountColumns = 'grid grid-cols-[minmax(0,1fr)_auto]';
 const entryColumns =
-  'grid grid-cols-[104px_minmax(160px,1.4fr)_108px_108px_120px_112px_108px]';
+  'grid grid-cols-[104px_minmax(160px,1.4fr)_108px_108px_120px_112px_120px]';
 
 const inflowTone: StatusTone = {
   background: '#ECFDF5',
@@ -447,7 +447,7 @@ export function ListBankAccounts() {
                     <span className="text-right">Saída</span>
                     <span className="text-right">Saldo</span>
                     <span>Conciliação</span>
-                    <span className="sr-only">Ações</span>
+                    <span className="sticky right-0 z-10 bg-white text-right">Ações</span>
                   </StatusListHeader>
                   {rows.length === 0 ? (
                     <ListMessage>
@@ -496,7 +496,7 @@ export function ListBankAccounts() {
                             {entry.reconciled ? 'Conciliado' : 'Conciliar'}
                           </Button>
                         </span>
-                        <span className="text-right">
+                        <span className="sticky right-0 z-10 flex items-center justify-end self-stretch bg-[var(--status-bg)] pl-2 group-hover:bg-[var(--status-hover)]">
                           {entry.transferId ? (
                             <Button
                               type="button"
