@@ -48,12 +48,13 @@ import { CfopRulePage } from './components/Inbound/Setup/CfopRulePage';
 import { InboundSetupPage } from './components/Inbound/Setup/InboundSetupPage';
 import { NaturePage } from './components/Inbound/Setup/NaturePage';
 import { Navbar } from './components/Navbar';
+import { ListNfse } from './components/Nfse/ListNfse';
 import { ListPersons } from './components/Persons/ListPersons';
 import { PersonPage } from './components/Persons/PersonPage';
-import { ListNfse } from './components/Nfse/ListNfse';
 import { FormServiceOrder } from './components/ServiceOrders/FormServiceOrder';
 import { ListServiceOrders } from './components/ServiceOrders/ListServiceOrders';
 import { SettingsPage } from './components/Settings/SettingsPage';
+import { ListStock } from './components/Stock/ListStock';
 import { setUnauthorizedHandler } from './services/apiClient';
 import { authStorage } from './utils/auth';
 
@@ -78,6 +79,7 @@ const rotasPorHash: Record<string, string> = {
   '#service-orders': '/service-orders',
   '#nfse': '/nfse',
   '#contracts': '/contracts',
+  '#stock': '/stock',
 };
 
 function destinoDoHash(hash: string, autenticado: boolean) {
@@ -585,6 +587,14 @@ function App() {
               element={
                 <Pagina>
                   <ListNfse />
+                </Pagina>
+              }
+            />
+            <Route
+              path="/stock"
+              element={
+                <Pagina>
+                  <ListStock />
                 </Pagina>
               }
             />
