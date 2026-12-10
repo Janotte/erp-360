@@ -183,6 +183,30 @@ describe('ajustes de estoque', { concurrency: false }, () => {
     assert.deepEqual(movement, { source: 'adjustment', direction: 'in' });
   });
 
+  it('recusa data civil inexistente no ajuste', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/stock/adjustments',
+      headers: headers(),
+      payload: {
+        type: 'opening',
+        occurredOn: '2026-99-99',
+        reason: 'Data inválida',
+        lines: [
+          {
+            itemId: stockItemId,
+            mode: 'absolute',
+            quantity: 10,
+            unitCost: 5,
+          },
+        ],
+      },
+    });
+
+    assert.equal(response.statusCode, 400, response.body);
+    assert.match(response.body, /A data do ajuste é inválida\./);
+  });
+
   it('aplica correção relativa de entrada com custo médio ponderado', async () => {
     const response = await app.inject({
       method: 'POST',
