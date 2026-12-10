@@ -36,6 +36,7 @@ const child = spawn(
     'test/certificate.test.ts',
     'test/certificate-delete.test.ts',
     'test/inbound-cost.test.ts',
+    'test/stock-adjustment.test.ts',
     'test/nfe-billing.test.ts',
     'test/nfse-settings.test.ts',
     'test/nfse-settings.integration.test.ts',
