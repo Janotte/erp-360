@@ -10,6 +10,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
@@ -44,8 +45,17 @@ import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
 import {
   type StockAdjustmentType,
   type StockListItem,
+  type StockListSortField,
   stockService,
 } from '@/services/stock';
+
+const sortFields: StockListSortField[] = [
+  'code',
+  'name',
+  'quantity',
+  'averageCost',
+  'stockValue',
+];
 
 const columns = 'grid grid-cols-[210px_110px_minmax(220px,1.5fr)_110px_110px_120px]';
 
@@ -85,6 +95,17 @@ function readLimit(params: URLSearchParams): ListPageSize {
   return 10;
 }
 
+function readSort(params: URLSearchParams): StockListSortField {
+  const value = params.get('sortField');
+  return sortFields.includes(value as StockListSortField)
+    ? (value as StockListSortField)
+    : 'code';
+}
+
+function readOrder(params: URLSearchParams): 'asc' | 'desc' {
+  return params.get('sortOrder') === 'desc' ? 'desc' : 'asc';
+}
+
 function formatNumber(value: number) {
   return numberFormatter.format(value);
 }
@@ -113,6 +134,8 @@ export function ListStock() {
   const [unitCost, setUnitCost] = useState('');
   const page = readPage(params);
   const limit = readLimit(params);
+  const sortField = readSort(params);
+  const sortOrder = readOrder(params);
   const search = params.get('q') ?? '';
 
   const { text: searchText, setText: setSearchText } = useDebouncedSearch(
@@ -134,13 +157,15 @@ export function ListStock() {
   );
 
   const list = useQuery({
-    queryKey: ['stock', { page, limit, search }],
+    queryKey: ['stock', { page, limit, search, sortField, sortOrder }],
     placeholderData: keepPreviousData,
     queryFn: () =>
       stockService.list({
         page,
         limit,
         q: search || undefined,
+        sortField,
+        sortOrder,
       }),
   });
 
@@ -244,6 +269,17 @@ export function ListStock() {
     }
   };
 
+  const changeSort = (field: StockListSortField) => {
+    const next = new URLSearchParams(params);
+    const order = sortField === field && sortOrder === 'asc' ? 'desc' : 'asc';
+    if (field === 'code') next.delete('sortField');
+    else next.set('sortField', field);
+    if (order === 'asc') next.delete('sortOrder');
+    else next.set('sortOrder', order);
+    next.delete('page');
+    setParams(next, { replace: true });
+  };
+
   const setPage = (nextPage: number) => {
     const next = new URLSearchParams(params);
     if (nextPage <= 1) next.delete('page');
@@ -257,6 +293,15 @@ export function ListStock() {
     else next.set('limit', String(nextLimit));
     next.delete('page');
     setParams(next, { replace: true });
+  };
+
+  const sortIcon = (field: StockListSortField) => {
+    if (sortField !== field) return <ArrowUpDown className="h-3.5 w-3.5" />;
+    return sortOrder === 'asc' ? (
+      <ArrowUp className="h-3.5 w-3.5" />
+    ) : (
+      <ArrowDown className="h-3.5 w-3.5" />
+    );
   };
 
   const rows = list.data?.data ?? [];
@@ -285,11 +330,46 @@ export function ListStock() {
           <div className="min-w-[900px]">
             <StatusListHeader columns={columns}>
               <span>Ações</span>
-              <span>Código</span>
-              <span>Nome</span>
-              <span className="text-right">Disponível</span>
-              <span className="text-right">Custo médio</span>
-              <span className="text-right">Valor</span>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-left"
+                onClick={() => changeSort('code')}
+              >
+                Código
+                {sortIcon('code')}
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-left"
+                onClick={() => changeSort('name')}
+              >
+                Nome
+                {sortIcon('name')}
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center justify-end gap-1 text-right"
+                onClick={() => changeSort('quantity')}
+              >
+                Disponível
+                {sortIcon('quantity')}
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center justify-end gap-1 text-right"
+                onClick={() => changeSort('averageCost')}
+              >
+                Custo médio
+                {sortIcon('averageCost')}
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center justify-end gap-1 text-right"
+                onClick={() => changeSort('stockValue')}
+              >
+                Valor
+                {sortIcon('stockValue')}
+              </button>
             </StatusListHeader>
 
             {list.isLoading ? (

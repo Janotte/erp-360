@@ -21,9 +21,19 @@ import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { listPageQuery } from '../../lib/list-page.ts';
 
+const stockSortFields = [
+  'code',
+  'name',
+  'quantity',
+  'averageCost',
+  'stockValue',
+] as const;
+
 const stockListQuery = z.object({
   ...listPageQuery,
   q: z.string().max(120).optional(),
+  sortField: z.enum(stockSortFields).default('code'),
+  sortOrder: z.enum(['asc', 'desc']).default('asc'),
 });
 
 function isValidCivilDate(value: string) {
@@ -81,7 +91,7 @@ export const stockRoutes: FastifyPluginAsyncZod = async (fastify) => {
 
   fastify.get('/', { schema: { querystring: stockListQuery } }, async (request) => {
     const { tenantId } = request.user;
-    const { page, limit: rawLimit, q } = request.query;
+    const { page, limit: rawLimit, q, sortField, sortOrder } = request.query;
     const limit = rawLimit ?? 10;
     const offset = (page - 1) * limit;
     const filters = [
@@ -103,6 +113,17 @@ export const stockRoutes: FastifyPluginAsyncZod = async (fastify) => {
       eq(stockBalances.tenantId, catalogItems.tenantId),
       eq(stockBalances.itemId, catalogItems.id),
     );
+    const quantitySql = sql`coalesce(${stockBalances.quantity}, 0)`;
+    const averageCostSql = sql`coalesce(${stockBalances.averageCost}, 0)`;
+    const stockValueSql = sql`${quantitySql} * ${averageCostSql}`;
+    const direction = sortOrder === 'asc' ? 'ASC' : 'DESC';
+    const sortSql = {
+      code: sql`${catalogItems.code} ${sql.raw(direction)}`,
+      name: sql`${catalogItems.name} ${sql.raw(direction)}`,
+      quantity: sql`${quantitySql} ${sql.raw(direction)}`,
+      averageCost: sql`${averageCostSql} ${sql.raw(direction)}`,
+      stockValue: sql`${stockValueSql} ${sql.raw(direction)}`,
+    } as const;
     const where = and(...filters);
     const rows = await db
       .select({
@@ -110,13 +131,13 @@ export const stockRoutes: FastifyPluginAsyncZod = async (fastify) => {
         name: catalogItems.name,
         code: catalogItems.code,
         sku: catalogItems.sku,
-        quantity: sql<string>`coalesce(${stockBalances.quantity}, 0)`,
-        averageCost: sql<string>`coalesce(${stockBalances.averageCost}, 0)`,
+        quantity: sql<string>`${quantitySql}`,
+        averageCost: sql<string>`${averageCostSql}`,
       })
       .from(catalogItems)
       .leftJoin(stockBalances, balanceJoin)
       .where(where)
-      .orderBy(asc(catalogItems.code), asc(catalogItems.id))
+      .orderBy(sortSql[sortField], asc(catalogItems.id))
       .limit(limit)
       .offset(offset);
     const [totalRow] = await db

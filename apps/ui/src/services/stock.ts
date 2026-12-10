@@ -13,10 +13,19 @@ export type StockListItem = {
   stockValue: number;
 };
 
+export type StockListSortField =
+  | 'code'
+  | 'name'
+  | 'quantity'
+  | 'averageCost'
+  | 'stockValue';
+
 export type StockListFilter = {
   page?: number;
   limit?: number;
   q?: string;
+  sortField?: StockListSortField;
+  sortOrder?: 'asc' | 'desc';
 };
 
 export type StockListPage = {
@@ -69,6 +78,12 @@ function buildQuery(filter: StockListFilter) {
   if (filter.page && filter.page > 1) params.set('page', String(filter.page));
   if (filter.limit && filter.limit !== 10) params.set('limit', String(filter.limit));
   if (filter.q) params.set('q', filter.q);
+  if (filter.sortField && filter.sortField !== 'code') {
+    params.set('sortField', filter.sortField);
+  }
+  if (filter.sortOrder && filter.sortOrder !== 'asc') {
+    params.set('sortOrder', filter.sortOrder);
+  }
   const query = params.toString();
   return query ? `?${query}` : '';
 }

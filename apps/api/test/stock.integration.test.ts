@@ -52,6 +52,7 @@ describe('ajustes de estoque', { concurrency: false }, () => {
   let token = '';
   let tenantId = '';
   let stockItemId = '';
+  let stockItemBId = '';
 
   before(async () => {
     assert.equal(env.database.name, 'erp360_test', 'Os testes só rodam no banco erp360_test.');
@@ -83,6 +84,19 @@ describe('ajustes de estoque', { concurrency: false }, () => {
         name: 'ITEM ESTOQUE',
       })
       .returning({ id: catalogItems.id });
+    const [stockItemB] = await db
+      .insert(catalogItems)
+      .values({
+        tenantId,
+        code: '000003',
+        sku: 'EST-3',
+        type: 'product',
+        fiscalItemType: 'resale',
+        tracksStock: true,
+        measureId: measure.id,
+        name: 'AAA ORDEM',
+      })
+      .returning({ id: catalogItems.id });
     await db.insert(catalogItems).values({
       tenantId,
       code: '000002',
@@ -93,6 +107,7 @@ describe('ajustes de estoque', { concurrency: false }, () => {
       name: 'ITEM SEM ESTOQUE',
     });
     stockItemId = stockItem.id;
+    stockItemBId = stockItemB.id;
   });
 
   after(async () => {
@@ -123,18 +138,67 @@ describe('ajustes de estoque', { concurrency: false }, () => {
 
     assert.equal(response.statusCode, 200, response.body);
     const body = response.json() as StockListPage;
-    assert.equal(body.meta.total, 1);
-    assert.deepEqual(body.data, [
+    assert.equal(body.meta.total, 2);
+    assert.deepEqual(
+      body.data.map((row) => row.code),
+      ['000001', '000003'],
+    );
+    assert.deepEqual(body.data[0], {
+      itemId: stockItemId,
+      name: 'ITEM ESTOQUE',
+      code: '000001',
+      sku: 'EST-1',
+      quantity: 0,
+      averageCost: 0,
+      stockValue: 0,
+    });
+  });
+
+  it('ordena a lista por nome e por valor de estoque', async () => {
+    await db.insert(stockBalances).values([
       {
+        tenantId,
         itemId: stockItemId,
-        name: 'ITEM ESTOQUE',
-        code: '000001',
-        sku: 'EST-1',
-        quantity: 0,
-        averageCost: 0,
-        stockValue: 0,
+        quantity: '2.0000',
+        averageCost: '10.0000',
+      },
+      {
+        tenantId,
+        itemId: stockItemBId,
+        quantity: '1.0000',
+        averageCost: '50.0000',
       },
     ]);
+
+    const byName = await app.inject({
+      method: 'GET',
+      url: '/stock?sortField=name&sortOrder=asc',
+      headers: headers(),
+    });
+    assert.equal(byName.statusCode, 200, byName.body);
+    assert.deepEqual(
+      (byName.json() as StockListPage).data.map((row) => row.name),
+      ['AAA ORDEM', 'ITEM ESTOQUE'],
+    );
+
+    const byValue = await app.inject({
+      method: 'GET',
+      url: '/stock?sortField=stockValue&sortOrder=desc',
+      headers: headers(),
+    });
+    assert.equal(byValue.statusCode, 200, byValue.body);
+    assert.deepEqual(
+      (byValue.json() as StockListPage).data.map((row) => ({
+        code: row.code,
+        stockValue: row.stockValue,
+      })),
+      [
+        { code: '000003', stockValue: 50 },
+        { code: '000001', stockValue: 20 },
+      ],
+    );
+
+    await db.delete(stockBalances).where(eq(stockBalances.tenantId, tenantId));
   });
 
   it('confirma carga inicial absoluta e grava movimento de ajuste', async () => {
