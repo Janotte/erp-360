@@ -78,6 +78,11 @@ export const nfeAuthorizationStatusEnum = pgEnum('nfe_authorization_status', [
 
 export const stockDirectionEnum = pgEnum('stock_direction', ['in', 'out']);
 
+export const stockMovementSourceEnum = pgEnum('stock_movement_source', [
+  'inbound',
+  'adjustment',
+]);
+
 export const operationNatures = pgTable(
   'operation_natures',
   {
@@ -455,8 +460,11 @@ export const stockMovements = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     ...tenantColumns,
     itemId: uuid('item_id').notNull(),
-    documentId: uuid('document_id').notNull(),
-    lineId: uuid('line_id').notNull(),
+    source: stockMovementSourceEnum('source').default('inbound').notNull(),
+    documentId: uuid('document_id'),
+    lineId: uuid('line_id'),
+    adjustmentId: uuid('adjustment_id'),
+    adjustmentLineId: uuid('adjustment_line_id'),
     direction: stockDirectionEnum('direction').notNull(),
     quantity: numeric('quantity', { precision: 18, scale: 4 }).notNull(),
     unitCost: numeric('unit_cost', { precision: 15, scale: 4 }).notNull(),
