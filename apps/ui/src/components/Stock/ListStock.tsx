@@ -1,7 +1,6 @@
 import {
   applyStockAbsolute,
   applyStockRelative,
-  formatCurrency,
   type ListPageSize,
   listPageSizes,
 } from '@erp-360/shared';
@@ -68,6 +67,13 @@ const numberFormatter = new Intl.NumberFormat('pt-BR', {
   maximumFractionDigits: 4,
 });
 
+const stockValueFormatter = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+
 function readPage(params: URLSearchParams) {
   const page = Number(params.get('page') ?? '1');
   return Number.isInteger(page) && page > 0 ? page : 1;
@@ -81,6 +87,10 @@ function readLimit(params: URLSearchParams): ListPageSize {
 
 function formatNumber(value: number) {
   return numberFormatter.format(value);
+}
+
+function formatStockValue(value: number) {
+  return stockValueFormatter.format(value);
 }
 
 function formatCivilDate(value: string) {
@@ -329,7 +339,7 @@ export function ListStock() {
                     {formatNumber(row.averageCost)}
                   </span>
                   <span className="text-right tabular-nums text-[var(--status-text)]">
-                    {formatCurrency(row.stockValue)}
+                    {formatStockValue(row.quantity * row.averageCost)}
                   </span>
                 </StatusListRow>
               ))
