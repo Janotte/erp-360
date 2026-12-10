@@ -52,7 +52,7 @@ const adjustmentBody = z.object({
         itemId: z.string().uuid(),
         mode: z.enum(['absolute', 'relative']),
         quantity: z.number(),
-        unitCost: z.number().nonnegative(),
+        unitCost: z.number().nonnegative().optional(),
       }),
     )
     .min(1),
@@ -158,6 +158,18 @@ export const stockRoutes: FastifyPluginAsyncZod = async (fastify) => {
             : 'Carga inicial e contagem devem usar o modo absoluto.',
         );
       }
+      if (
+        input.lines.some(
+          (line) =>
+            (line.mode === 'absolute' || line.quantity > 0) &&
+            line.unitCost === undefined,
+        )
+      ) {
+        httpError(
+          400,
+          'O custo unitário é obrigatório para entradas e ajustes absolutos.',
+        );
+      }
 
       return db.transaction(async (tx) => {
         const [adjustment] = await tx
@@ -223,6 +235,7 @@ export const stockRoutes: FastifyPluginAsyncZod = async (fastify) => {
 
           const quantityBefore = Number(balance.quantity);
           const averageCostBefore = Number(balance.averageCost);
+          const unitCost = line.unitCost ?? 0;
           let result;
           try {
             result =
@@ -231,13 +244,13 @@ export const stockRoutes: FastifyPluginAsyncZod = async (fastify) => {
                     quantityBefore,
                     averageCostBefore,
                     quantityAfter: line.quantity,
-                    averageCostAfter: line.unitCost,
+                    averageCostAfter: unitCost,
                   })
                 : applyStockRelative({
                     quantityBefore,
                     averageCostBefore,
                     delta: line.quantity,
-                    unitCost: line.unitCost,
+                    unitCost,
                   });
           } catch (error) {
             calculationError(error);
@@ -258,7 +271,7 @@ export const stockRoutes: FastifyPluginAsyncZod = async (fastify) => {
           const lineUnitCost =
             line.mode === 'relative' && line.quantity < 0
               ? (result.movement?.unitCost ?? averageCostBefore)
-              : line.unitCost;
+              : unitCost;
           const [savedLine] = await tx
             .insert(stockAdjustmentLines)
             .values({

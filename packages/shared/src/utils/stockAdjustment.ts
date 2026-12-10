@@ -20,11 +20,18 @@ export function unitCostForAbsoluteIn(input: {
 }) {
   const { quantityBefore, averageCostBefore, delta, averageCostAfter } = input;
   if (delta <= 0) throw new Error('Delta inválido.');
-  if (quantityBefore <= 0) return round4(averageCostAfter);
-  return round4(
-    (averageCostAfter * (quantityBefore + delta) - quantityBefore * averageCostBefore) /
-      delta,
-  );
+  const unitCost =
+    quantityBefore <= 0
+      ? round4(averageCostAfter)
+      : round4(
+          (averageCostAfter * (quantityBefore + delta) -
+            quantityBefore * averageCostBefore) /
+            delta,
+        );
+  if (unitCost < 0) {
+    throw new Error('O custo unitário implícito do movimento ficaria negativo.');
+  }
+  return unitCost;
 }
 
 export function applyStockAbsolute(input: {

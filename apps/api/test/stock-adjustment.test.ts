@@ -31,6 +31,19 @@ describe('cálculo de ajuste de estoque', () => {
     assert.equal(result.averageCostAfter, 7);
   });
 
+  it('absoluto recusa custo unitário implícito negativo', () => {
+    assert.throws(
+      () =>
+        applyStockAbsolute({
+          quantityBefore: 10,
+          averageCostBefore: 10,
+          quantityAfter: 11,
+          averageCostAfter: 0,
+        }),
+      /O custo unitário implícito do movimento ficaria negativo\./,
+    );
+  });
+
   it('absoluto recusa linha sem mudança', () => {
     assert.throws(() =>
       applyStockAbsolute({

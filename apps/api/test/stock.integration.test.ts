@@ -240,6 +240,84 @@ describe('ajustes de estoque', { concurrency: false }, () => {
     assert.equal(movement?.direction, 'in');
   });
 
+  it('aplica correção relativa de saída sem exigir custo unitário', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/stock/adjustments',
+      headers: headers(),
+      payload: {
+        type: 'correction',
+        occurredOn: '2026-12-10',
+        reason: 'Correção negativa',
+        lines: [
+          {
+            itemId: stockItemId,
+            mode: 'relative',
+            quantity: -3,
+          },
+        ],
+      },
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as AdjustmentResponse;
+    assert.deepEqual(body.balances, [
+      { itemId: stockItemId, quantity: 12, averageCost: 5.6667 },
+    ]);
+
+    const [line] = await db
+      .select({ unitCost: stockAdjustmentLines.unitCost })
+      .from(stockAdjustmentLines)
+      .where(eq(stockAdjustmentLines.adjustmentId, body.id));
+    assert.equal(Number(line?.unitCost), 5.6667);
+  });
+
+  it('exige custo unitário na correção relativa de entrada', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/stock/adjustments',
+      headers: headers(),
+      payload: {
+        type: 'correction',
+        occurredOn: '2026-12-10',
+        reason: 'Entrada sem custo',
+        lines: [
+          {
+            itemId: stockItemId,
+            mode: 'relative',
+            quantity: 1,
+          },
+        ],
+      },
+    });
+
+    assert.equal(response.statusCode, 400, response.body);
+    assert.match(response.body, /custo unitário é obrigatório/i);
+  });
+
+  it('exige custo unitário no ajuste absoluto', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/stock/adjustments',
+      headers: headers(),
+      payload: {
+        type: 'count',
+        occurredOn: '2026-12-10',
+        reason: 'Contagem sem custo',
+        lines: [
+          {
+            itemId: stockItemId,
+            mode: 'absolute',
+            quantity: 12,
+          },
+        ],
+      },
+    });
+
+    assert.equal(response.statusCode, 400, response.body);
+    assert.match(response.body, /custo unitário é obrigatório/i);
+  });
+
   it('recusa correção de saída maior que o saldo', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -273,9 +351,10 @@ describe('ajustes de estoque', { concurrency: false }, () => {
 
     assert.equal(response.statusCode, 200, response.body);
     const body = response.json() as MovementList;
-    assert.equal(body.data.length, 2);
+    assert.equal(body.data.length, 3);
     assert.equal(body.data[0]?.source, 'adjustment');
-    assert.equal(body.data[0]?.reference, 'Correção positiva');
-    assert.equal(body.data[1]?.reference, 'Carga inicial');
+    assert.equal(body.data[0]?.reference, 'Correção negativa');
+    assert.equal(body.data[1]?.reference, 'Correção positiva');
+    assert.equal(body.data[2]?.reference, 'Carga inicial');
   });
 });
