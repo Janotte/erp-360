@@ -241,6 +241,7 @@ export async function postInboundDocument(tenantId: string, documentId: string) 
         await tx.insert(stockMovements).values({
           tenantId,
           itemId,
+          source: 'inbound',
           documentId,
           lineId: line.id,
           direction: 'in',
@@ -486,6 +487,7 @@ export async function reverseInboundDocument(tenantId: string, documentId: strin
       await tx.insert(stockMovements).values({
         tenantId,
         itemId: movement.itemId,
+        source: 'inbound',
         documentId,
         lineId: movement.lineId,
         direction: 'out',

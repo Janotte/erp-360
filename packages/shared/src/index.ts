@@ -168,3 +168,4 @@ export * from './utils/FormatRawDate.ts';
 export * from './utils/inboundPricing.ts';
 export * from './utils/paymentPlan.ts';
 export * from './utils/pricing.ts';
+export * from './utils/stockAdjustment.ts';

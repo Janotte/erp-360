@@ -22,6 +22,8 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 
+import { stockAdjustmentLines, stockAdjustments } from './stock_adjustments.ts';
+
 const bytea = customType<{ data: Buffer; default: false }>({
   dataType() {
     return 'bytea';
@@ -77,6 +79,11 @@ export const nfeAuthorizationStatusEnum = pgEnum('nfe_authorization_status', [
 ]);
 
 export const stockDirectionEnum = pgEnum('stock_direction', ['in', 'out']);
+
+export const stockMovementSourceEnum = pgEnum('stock_movement_source', [
+  'inbound',
+  'adjustment',
+]);
 
 export const operationNatures = pgTable(
   'operation_natures',
@@ -455,8 +462,11 @@ export const stockMovements = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     ...tenantColumns,
     itemId: uuid('item_id').notNull(),
-    documentId: uuid('document_id').notNull(),
-    lineId: uuid('line_id').notNull(),
+    source: stockMovementSourceEnum('source').default('inbound').notNull(),
+    documentId: uuid('document_id'),
+    lineId: uuid('line_id'),
+    adjustmentId: uuid('adjustment_id'),
+    adjustmentLineId: uuid('adjustment_line_id'),
     direction: stockDirectionEnum('direction').notNull(),
     quantity: numeric('quantity', { precision: 18, scale: 4 }).notNull(),
     unitCost: numeric('unit_cost', { precision: 15, scale: 4 }).notNull(),
@@ -479,7 +489,33 @@ export const stockMovements = pgTable(
       columns: [table.lineId, table.tenantId],
       foreignColumns: [inboundDocumentLines.id, inboundDocumentLines.tenantId],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'stock_movements_adjustment_tenant_fk',
+      columns: [table.adjustmentId, table.tenantId],
+      foreignColumns: [stockAdjustments.id, stockAdjustments.tenantId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'stock_movements_adjustment_line_tenant_fk',
+      columns: [table.adjustmentLineId, table.tenantId],
+      foreignColumns: [stockAdjustmentLines.id, stockAdjustmentLines.tenantId],
+    }).onDelete('restrict'),
     index('stock_movements_document_idx').on(table.tenantId, table.documentId),
     check('stock_movements_quantity_positive', sql`${table.quantity} > 0`),
+    check(
+      'stock_movements_source_check',
+      sql`(
+        ${table.source} = 'inbound'
+        and ${table.documentId} is not null
+        and ${table.lineId} is not null
+        and ${table.adjustmentId} is null
+        and ${table.adjustmentLineId} is null
+      ) or (
+        ${table.source} = 'adjustment'
+        and ${table.adjustmentId} is not null
+        and ${table.adjustmentLineId} is not null
+        and ${table.documentId} is null
+        and ${table.lineId} is null
+      )`,
+    ),
   ],
 );

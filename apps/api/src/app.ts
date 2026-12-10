@@ -35,6 +35,7 @@ import { financialCatalogRoutes } from './modules/plan-accounts/financial-catalo
 import { planAccountsRoutes } from './modules/plan-accounts/plan-accounts.ts';
 import { serviceOrderRoutes } from './modules/service-orders/orders.ts';
 import { serviceOrderSettingsRoutes } from './modules/service-orders/settings.ts';
+import { stockRoutes } from './modules/stock/stock.ts';
 import { emitterRoutes } from './modules/tenants/emitter.ts';
 import { payablesRoutes } from './modules/titles/payables.ts';
 import { receivablesRoutes } from './modules/titles/receivables.ts';
@@ -96,6 +97,7 @@ export function buildApp(options?: { logger?: boolean }) {
   fastify.register(nfseCancelRoutes, { prefix: '/nfse' });
   fastify.register(serviceOrderSettingsRoutes, { prefix: '/settings' });
   fastify.register(serviceOrderRoutes, { prefix: '/service-orders' });
+  fastify.register(stockRoutes, { prefix: '/stock' });
   fastify.register(contractRoutes, { prefix: '/contracts' });
   fastify.register(planAccountsRoutes, { prefix: '/plan-accounts' });
   fastify.register(categoryRoutes, { prefix: '/catalog/categories' });

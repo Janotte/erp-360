@@ -20,6 +20,7 @@ import {
   Settings,
   Users,
   Wallet,
+  Warehouse,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -68,6 +69,7 @@ const itensMenu: ItemMenu[] = [
       { title: 'Medidas', icon: Ruler, url: '/measures' },
     ],
   },
+  { title: 'Estoque', icon: Warehouse, url: '/stock' },
   {
     title: 'Financeiro',
     icon: CreditCard,
