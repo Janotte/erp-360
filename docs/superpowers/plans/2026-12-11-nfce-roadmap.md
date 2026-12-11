@@ -15,4 +15,7 @@ O escopo v1 cobre vários subsistemas independentes. Cada plano abaixo deve entr
 
 **Ordem recomendada:** 01 → 02 → 03 → 04 → 05.
 
-Plano detalhado imediato: `docs/superpowers/plans/2026-12-11-nfce-01-fundacao-nuvem.md`.
+| Status | Plano detalhado |
+|---|---|
+| ✅ Feito (master) | `docs/superpowers/plans/2026-12-11-nfce-01-fundacao-nuvem.md` |
+| ▶ Próximo | `docs/superpowers/plans/2026-12-11-nfce-02-dominio-compartilhado.md` |
