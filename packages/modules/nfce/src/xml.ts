@@ -119,7 +119,7 @@ export function buildUnsignedNfceXml(input: {
       ? `<infAdic><infCpl>${homologationText}</infCpl></infAdic>`
       : '';
   const infNFe = [
-    `<infNFe Id="NFe${accessKey}" versao="4.00">`,
+    `<infNFe xmlns="${nfeNamespace}" Id="NFe${accessKey}" versao="4.00">`,
     '<ide>',
     `<cUF>${digits(draft.cUf)}</cUF>`,
     `<cNF>${accessKey.slice(35, 43)}</cNF>`,

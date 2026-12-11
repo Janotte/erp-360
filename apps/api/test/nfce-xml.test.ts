@@ -51,6 +51,12 @@ describe('XML NFC-e não assinado', () => {
     const xml = buildUnsignedNfceXml({ draft, accessKey });
 
     assert.match(xml, new RegExp(`Id="NFe${accessKey}"`));
+    assert.match(
+      xml,
+      new RegExp(
+        `<infNFe xmlns="http://www\\.portalfiscal\\.inf\\.br/nfe" Id="NFe${accessKey}" versao="4\\.00">`,
+      ),
+    );
     assert.match(xml, /<mod>65<\/mod>/);
     assert.match(xml, /<tpNF>1<\/tpNF>/);
     assert.match(xml, /<tpAmb>2<\/tpAmb>/);
