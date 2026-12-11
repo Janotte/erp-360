@@ -1,6 +1,8 @@
 packages:
   - 'apps/*'
+  - 'apps/*/local'
   - 'packages/*'
   - 'packages/modules/*'
 allowBuilds:
   esbuild: true
+  better-sqlite3: true
