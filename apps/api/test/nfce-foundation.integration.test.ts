@@ -1,0 +1,325 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+import { catalogItems, measures } from '@erp-360/mod-catalog';
+import { stockBalances, stockMovements } from '@erp-360/mod-inbound';
+import {
+  nfceCashMovements,
+  nfceDevices,
+  nfceDocumentItems,
+  nfceDocumentPayments,
+  nfceDocuments,
+  nfceNumberRanges,
+} from '@erp-360/mod-nfce';
+import { and, eq } from 'drizzle-orm';
+
+import { buildApp } from '../src/app.ts';
+import { env } from '../src/config/index.ts';
+import { db } from '../src/db/index.ts';
+import { createCompany, removeCompany } from './fixtures.ts';
+
+type DeviceResponse = {
+  id: string;
+};
+
+type RangeResponse = {
+  startNumber: number;
+  endNumber: number;
+  nextNumber: number;
+};
+
+type SyncResponse = {
+  sales: Array<{
+    localSaleId: string;
+    status: 'accepted' | 'duplicate' | 'rejected';
+    documentId?: string;
+  }>;
+  cashMovements: Array<{
+    localMovementId: string;
+    status: 'accepted' | 'duplicate' | 'rejected';
+  }>;
+};
+
+describe('fundação NFC-e', { concurrency: false }, () => {
+  const app = buildApp({ logger: false });
+  let tenantId = '';
+  let token = '';
+  let deviceId = '';
+  let itemId = '';
+
+  before(async () => {
+    assert.equal(
+      env.database.name,
+      'erp360_test',
+      'Os testes só rodam no banco erp360_test.',
+    );
+    await app.ready();
+
+    const company = await createCompany('Fundação NFC-e');
+    tenantId = company.tenantId;
+    token = app.jwt.sign({ userId: company.userId, tenantId });
+
+    const [measure] = await db
+      .insert(measures)
+      .values({
+        tenantId,
+        name: 'Unidade',
+        abbreviation: 'UN',
+        measureType: 'unit',
+        showOnProduct: true,
+      })
+      .returning({ id: measures.id });
+    const [item] = await db
+      .insert(catalogItems)
+      .values({
+        tenantId,
+        code: '000001',
+        type: 'product',
+        fiscalItemType: 'resale',
+        tracksStock: true,
+        measureId: measure.id,
+        name: 'ITEM NFC-E',
+      })
+      .returning({ id: catalogItems.id });
+    itemId = item.id;
+
+    await db.insert(stockBalances).values({
+      tenantId,
+      itemId,
+      quantity: '10.0000',
+      averageCost: '5.0000',
+    });
+  });
+
+  after(async () => {
+    if (tenantId) {
+      await db.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId));
+      await db
+        .delete(nfceDocumentPayments)
+        .where(eq(nfceDocumentPayments.tenantId, tenantId));
+      await db.delete(nfceDocumentItems).where(eq(nfceDocumentItems.tenantId, tenantId));
+      await db.delete(nfceDocuments).where(eq(nfceDocuments.tenantId, tenantId));
+      await db.delete(nfceCashMovements).where(eq(nfceCashMovements.tenantId, tenantId));
+      await db.delete(nfceNumberRanges).where(eq(nfceNumberRanges.tenantId, tenantId));
+      await db.delete(nfceDevices).where(eq(nfceDevices.tenantId, tenantId));
+      await db.delete(stockBalances).where(eq(stockBalances.tenantId, tenantId));
+      await db.delete(catalogItems).where(eq(catalogItems.tenantId, tenantId));
+      await db.delete(measures).where(eq(measures.tenantId, tenantId));
+      await removeCompany(tenantId);
+    }
+    await app.close();
+  });
+
+  function headers() {
+    return { authorization: `Bearer ${token}` };
+  }
+
+  function salePayload({
+    localSaleId = 'venda-local-1',
+    number = 1,
+    quantity = 3,
+  }: {
+    localSaleId?: string;
+    number?: number;
+    quantity?: number;
+  } = {}) {
+    return {
+      deviceId,
+      sales: [
+        {
+          localSaleId,
+          series: '001',
+          number,
+          occurredOn: '2026-12-11',
+          signedXml: '<nfeProc/>',
+          items: [
+            {
+              lineNumber: 1,
+              itemId,
+              code: '000001',
+              description: 'ITEM NFC-E',
+              quantity,
+              unitPrice: 1_000,
+              totalAmount: quantity * 1_000,
+            },
+          ],
+          payments: [{ meansCode: '01', amount: quantity * 1_000 }],
+        },
+      ],
+      cashMovements: [],
+    };
+  }
+
+  it('cria dispositivo NFC-e', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/devices',
+      headers: headers(),
+      payload: { code: 'PDV-1', name: 'Caixa principal', series: '001' },
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as DeviceResponse;
+    assert.ok(body.id);
+    deviceId = body.id;
+  });
+
+  it('aloca faixa de dez números com o próximo no início', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/nfce/devices/${deviceId}/ranges`,
+      headers: headers(),
+      payload: { size: 10 },
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as RangeResponse;
+    assert.equal(body.endNumber - body.startNumber + 1, 10);
+    assert.equal(body.nextNumber, body.startNumber);
+  });
+
+  it('sincroniza venda e baixa o estoque com movimento NFC-e', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload: salePayload(),
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as SyncResponse;
+    assert.equal(body.sales[0]?.status, 'accepted');
+
+    const [balance] = await db
+      .select({ quantity: stockBalances.quantity })
+      .from(stockBalances)
+      .where(and(eq(stockBalances.tenantId, tenantId), eq(stockBalances.itemId, itemId)));
+    assert.equal(Number(balance?.quantity), 7);
+
+    const [movement] = await db
+      .select({
+        source: stockMovements.source,
+        direction: stockMovements.direction,
+        quantity: stockMovements.quantity,
+        nfceDocumentId: stockMovements.nfceDocumentId,
+        nfceDocumentItemId: stockMovements.nfceDocumentItemId,
+      })
+      .from(stockMovements)
+      .where(eq(stockMovements.tenantId, tenantId));
+    assert.deepEqual(
+      movement && {
+        source: movement.source,
+        direction: movement.direction,
+        quantity: movement.quantity,
+      },
+      {
+        source: 'nfce',
+        direction: 'out',
+        quantity: '3.0000',
+      },
+    );
+    assert.equal(movement?.nfceDocumentId, body.sales[0]?.documentId);
+    assert.ok(movement?.nfceDocumentItemId);
+  });
+
+  it('trata replay da venda como duplicado sem nova baixa', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload: salePayload(),
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as SyncResponse;
+    assert.equal(body.sales[0]?.status, 'duplicate');
+
+    const [balance] = await db
+      .select({ quantity: stockBalances.quantity })
+      .from(stockBalances)
+      .where(and(eq(stockBalances.tenantId, tenantId), eq(stockBalances.itemId, itemId)));
+    assert.equal(Number(balance?.quantity), 7);
+
+    const movements = await db
+      .select({ id: stockMovements.id })
+      .from(stockMovements)
+      .where(eq(stockMovements.tenantId, tenantId));
+    assert.equal(movements.length, 1);
+  });
+
+  it('rejeita venda sem estoque e preserva o saldo', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload: salePayload({
+        localSaleId: 'venda-sem-estoque',
+        number: 2,
+        quantity: 8,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as SyncResponse;
+    assert.equal(body.sales[0]?.status, 'rejected');
+
+    const [balance] = await db
+      .select({ quantity: stockBalances.quantity })
+      .from(stockBalances)
+      .where(and(eq(stockBalances.tenantId, tenantId), eq(stockBalances.itemId, itemId)));
+    assert.equal(Number(balance?.quantity), 7);
+
+    const [document] = await db
+      .select({ id: nfceDocuments.id })
+      .from(nfceDocuments)
+      .where(
+        and(
+          eq(nfceDocuments.tenantId, tenantId),
+          eq(nfceDocuments.localSaleId, 'venda-sem-estoque'),
+        ),
+      );
+    assert.equal(document, undefined);
+  });
+
+  it('aceita suprimento e trata o replay como duplicado', async () => {
+    const payload = {
+      deviceId,
+      sales: [],
+      cashMovements: [
+        {
+          localMovementId: 'suprimento-local-1',
+          type: 'supply',
+          amount: 5_000,
+          occurredAt: '2026-12-11T15:00:00.000Z',
+        },
+      ],
+    };
+
+    const accepted = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload,
+    });
+    assert.equal(accepted.statusCode, 200, accepted.body);
+    assert.equal((accepted.json() as SyncResponse).cashMovements[0]?.status, 'accepted');
+
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload,
+    });
+    assert.equal(duplicate.statusCode, 200, duplicate.body);
+    assert.equal(
+      (duplicate.json() as SyncResponse).cashMovements[0]?.status,
+      'duplicate',
+    );
+
+    const movements = await db
+      .select({ id: nfceCashMovements.id })
+      .from(nfceCashMovements)
+      .where(eq(nfceCashMovements.tenantId, tenantId));
+    assert.equal(movements.length, 1);
+  });
+});
