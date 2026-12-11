@@ -107,6 +107,24 @@ test('busca catálogo por q com saldo opcional e q vazio retorna lista vazia', a
   assert.equal(byBarcode.statusCode, 200);
   assert.equal(byBarcode.json().length, 1);
 
+  const byCode = await server.inject({
+    method: 'GET',
+    url: '/catalog/search?q=ABC-01',
+  });
+  assert.equal(byCode.statusCode, 200);
+  assert.equal(byCode.json().length, 1);
+  assert.equal(byCode.json()[0].itemId, '11111111-1111-4111-8111-111111111111');
+  assert.equal(byCode.json()[0].code, 'ABC-01');
+
+  const bySku = await server.inject({
+    method: 'GET',
+    url: '/catalog/search?q=SKU-REFRI',
+  });
+  assert.equal(bySku.statusCode, 200);
+  assert.equal(bySku.json().length, 1);
+  assert.equal(bySku.json()[0].itemId, '11111111-1111-4111-8111-111111111111');
+  assert.equal(bySku.json()[0].sku, 'SKU-REFRI');
+
   const withoutStock = await server.inject({
     method: 'GET',
     url: '/catalog/search?q=mineral',
@@ -142,10 +160,12 @@ test('suprimento e sangria gravam movimento e outbox', async () => {
     localMovementId: string;
     type: string;
     amount: number;
+    amountCents: number;
     occurredAt: string;
   };
   assert.equal(supplyBody.type, 'supply');
   assert.equal(supplyBody.amount, 5000);
+  assert.equal(supplyBody.amountCents, 5000);
   assert.ok(supplyBody.localMovementId);
   assert.ok(supplyBody.occurredAt);
 
@@ -159,10 +179,12 @@ test('suprimento e sangria gravam movimento e outbox', async () => {
     localMovementId: string;
     type: string;
     amount: number;
+    amountCents: number;
     occurredAt: string;
   };
   assert.equal(withdrawBody.type, 'withdraw');
   assert.equal(withdrawBody.amount, 1500);
+  assert.equal(withdrawBody.amountCents, 1500);
 
   const movements = connection.db.select().from(cashMovements).all();
   assert.equal(movements.length, 2);
@@ -196,6 +218,7 @@ test('suprimento e sangria gravam movimento e outbox', async () => {
     localMovementId: supplyBody.localMovementId,
     type: 'supply',
     amount: 5000,
+    amountCents: 5000,
     occurredAt: supplyBody.occurredAt,
   });
 

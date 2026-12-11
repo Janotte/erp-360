@@ -36,6 +36,7 @@ function recordCashMovement(
     localMovementId,
     type,
     amount,
+    amountCents: amount,
     occurredAt,
   };
 
