@@ -21,4 +21,4 @@ O escopo v1 cobre vários subsistemas independentes. Cada plano abaixo deve entr
 | ✅ Feito (master) | `docs/superpowers/plans/2026-12-11-nfce-02-dominio-compartilhado.md` |
 | ✅ Feito (master) | `docs/superpowers/plans/2026-12-11-nfce-03-app-tauri-sqlite.md` |
 | ✅ Feito (master) | `docs/superpowers/plans/2026-12-11-nfce-04-ui-frente-caixa.md` |
-| ▶ Próximo | `docs/superpowers/plans/2026-12-11-nfce-05-fechamento-e2e.md` |
+| ▶ Em andamento | `docs/superpowers/plans/2026-12-11-nfce-05-fechamento-e2e.md` |
