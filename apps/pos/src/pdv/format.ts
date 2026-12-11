@@ -13,3 +13,26 @@ export function formatQty(value: number): string {
     maximumFractionDigits: 3,
   });
 }
+
+/**
+ * Converte valor monetário digitado (pt-BR ou decimal simples) em centavos.
+ * Retorna null se inválido ou ≤ 0.
+ */
+export function parseAmountToCents(raw: string): number | null {
+  const trimmed = raw.trim().replace(/\s/g, "");
+  if (!trimmed) {
+    return null;
+  }
+
+  let normalized = trimmed;
+  if (trimmed.includes(",")) {
+    normalized = trimmed.replace(/\./g, "").replace(",", ".");
+  }
+
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+
+  return Math.round(value * 100);
+}

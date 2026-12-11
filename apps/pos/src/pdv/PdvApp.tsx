@@ -8,14 +8,34 @@ import {
   type CatalogSearchItem,
 } from "./localApi";
 import { formatMoney } from "./format";
+import { CloseCashModal } from "./modals/CloseCashModal";
+import { ConfirmCloseModal } from "./modals/ConfirmCloseModal";
+import { MenuModal, type MenuOption } from "./modals/MenuModal";
+import { PafInfoModal } from "./modals/PafInfoModal";
+import { PaymentMethodsModal } from "./modals/PaymentMethodsModal";
+import { SettingsModal } from "./modals/SettingsModal";
+import { SupplyModal } from "./modals/SupplyModal";
+import { WithdrawModal } from "./modals/WithdrawModal";
 import { PdvEntry } from "./PdvEntry";
 import { PdvFooter, type PdvFooterAction } from "./PdvFooter";
 import { PdvHeader } from "./PdvHeader";
 import { PdvProductPanel, type ProductPanelView } from "./PdvProductPanel";
 import { PdvReceipt } from "./PdvReceipt";
+import { usePdvKeys, type PdvCloseMethod } from "./usePdvKeys";
 import "./pdv.css";
 
 const DEFAULT_MESSAGE = "Enter para adicionar • F5 para consultar preço";
+
+type ModalKind =
+  | null
+  | "paf"
+  | "menu"
+  | "supply"
+  | "withdraw"
+  | "closeCash"
+  | "paymentMethods"
+  | "settings"
+  | "confirmClose";
 
 function pickCatalogItem(
   query: string,
@@ -35,9 +55,7 @@ function pickCatalogItem(
   return exact ?? results[0] ?? null;
 }
 
-function toPanelView(
-  item: CatalogSearchItem | CartLine,
-): ProductPanelView {
+function toPanelView(item: CatalogSearchItem | CartLine): ProductPanelView {
   if ("barcode" in item) {
     return {
       code: item.code,
@@ -54,9 +72,23 @@ function toPanelView(
   };
 }
 
+function closeMethodLabel(method: PdvCloseMethod): string {
+  switch (method) {
+    case "cash":
+      return "Dinheiro";
+    case "pix":
+      return "PIX";
+    case "card":
+      return "Cartão";
+    case "discount":
+      return "Desconto";
+    default:
+      return "Fecha cupom";
+  }
+}
+
 export function PdvApp() {
   const searchRef = useRef<HTMLInputElement>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [lines, setLines] = useState<CartLine[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -66,8 +98,9 @@ export function PdvApp() {
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
   const [messageError, setMessageError] = useState(false);
-  const [dialogTitle, setDialogTitle] = useState("");
-  const [dialogBody, setDialogBody] = useState("");
+
+  const [modal, setModal] = useState<ModalKind>(null);
+  const [closeMethod, setCloseMethod] = useState<PdvCloseMethod | null>(null);
 
   const [runtimeHealth, setRuntimeHealth] = useState<
     "checking" | "online" | "offline"
@@ -151,10 +184,10 @@ export function PdvApp() {
     });
   }
 
-  function openPlaceholder(title: string, body = "Em breve.") {
-    setDialogTitle(title);
-    setDialogBody(body);
-    dialogRef.current?.showModal();
+  function closeModal() {
+    setModal(null);
+    setCloseMethod(null);
+    focusSearch();
   }
 
   async function resolveSearchItem(): Promise<CatalogSearchItem | null> {
@@ -239,108 +272,98 @@ export function PdvApp() {
     focusSearch();
   }
 
-  function handleAction(key: PdvFooterAction) {
-    switch (key) {
-      case "F2":
-        handleOpenSale();
+  function handleCloseAttempt(method: PdvCloseMethod) {
+    setCloseMethod(method);
+    setModal("confirmClose");
+    showMessage(
+      `Confirmar fechamento (${closeMethodLabel(method)}) — plano 05.`,
+    );
+  }
+
+  function handleMenuSelect(option: MenuOption) {
+    switch (option) {
+      case "supply":
+        setModal("supply");
         return;
-      case "F5":
-        void handlePriceLookup();
+      case "withdraw":
+        setModal("withdraw");
         return;
-      case "F3":
-        showMessage("Fecha cupom — em breve.");
-        openPlaceholder("Fecha cupom", "Em breve.");
+      case "closeCash":
+        setModal("closeCash");
         return;
-      case "F6":
-        showMessage("Pagamento em dinheiro — em breve.");
-        openPlaceholder("Dinheiro", "Em breve.");
+      case "paymentMethods":
+        setModal("paymentMethods");
         return;
-      case "F7":
-        showMessage("Pagamento PIX — em breve.");
-        openPlaceholder("PIX", "Em breve.");
-        return;
-      case "F8":
-        showMessage("Desconto — em breve.");
-        openPlaceholder("Desconto", "Em breve.");
-        return;
-      case "F9":
-        if (saleOpen) {
-          showMessage("Pagamento no cartão — em breve.");
-          openPlaceholder("Cartão", "Em breve.");
-        } else {
-          showMessage("Menu fiscal — em breve.");
-          openPlaceholder("Menu fiscal", "Em breve.");
-        }
-        return;
-      case "F10":
-        showMessage("Menu — em breve.");
-        openPlaceholder("Menu", "Em breve.");
+      case "settings":
+        setModal("settings");
         return;
       default:
         return;
     }
   }
 
-  const keyHandlerRef = useRef({
-    saleOpen,
-    handleAction,
-    handlePriceLookup,
-  });
-  keyHandlerRef.current = { saleOpen, handleAction, handlePriceLookup };
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (dialogRef.current?.open) {
-        return;
-      }
-
-      const key = event.key;
-      if (
-        key !== "F2" &&
-        key !== "F3" &&
-        key !== "F5" &&
-        key !== "F6" &&
-        key !== "F7" &&
-        key !== "F8" &&
-        key !== "F9" &&
-        key !== "F10" &&
-        key !== "F11" &&
-        key !== "F12"
-      ) {
-        return;
-      }
-
-      event.preventDefault();
-
-      if (key === "F11" || key === "F12") {
-        return;
-      }
-
-      const current = keyHandlerRef.current;
-
-      if (
-        !current.saleOpen &&
-        (key === "F3" || key === "F6" || key === "F7" || key === "F8")
-      ) {
-        return;
-      }
-
-      if (current.saleOpen && key === "F2") {
-        return;
-      }
-
-      // Em venda, F5 continua consultando preço (mesmo fora do rodapé).
-      if (key === "F5") {
-        void current.handlePriceLookup();
-        return;
-      }
-
-      current.handleAction(key);
+  function handleAction(key: PdvFooterAction) {
+    if (key === "F11" || key === "F12") {
+      return;
     }
 
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+    if (!saleOpen) {
+      switch (key) {
+        case "F2":
+          handleOpenSale();
+          return;
+        case "F5":
+          void handlePriceLookup();
+          return;
+        case "F9":
+          setModal("paf");
+          return;
+        case "F10":
+          setModal("menu");
+          return;
+        default:
+          return;
+      }
+    }
+
+    switch (key) {
+      case "F3":
+        handleCloseAttempt("default");
+        return;
+      case "F5":
+        void handlePriceLookup();
+        return;
+      case "F6":
+        handleCloseAttempt("cash");
+        return;
+      case "F7":
+        handleCloseAttempt("pix");
+        return;
+      case "F8":
+        handleCloseAttempt("discount");
+        return;
+      case "F9":
+        handleCloseAttempt("card");
+        return;
+      case "F10":
+        setModal("menu");
+        return;
+      default:
+        return;
+    }
+  }
+
+  usePdvKeys({
+    modalOpen: modal != null,
+    saleOpen,
+    onOpenSale: handleOpenSale,
+    onPriceLookup: () => {
+      void handlePriceLookup();
+    },
+    onPaf: () => setModal("paf"),
+    onMenu: () => setModal("menu"),
+    onCloseAttempt: handleCloseAttempt,
+  });
 
   return (
     <div className="pdv-app">
@@ -375,17 +398,45 @@ export function PdvApp() {
         </section>
       </main>
       <PdvFooter saleOpen={saleOpen} onAction={handleAction} />
-      <dialog
-        ref={dialogRef}
-        className="pdv-dialog"
-        onClose={() => focusSearch()}
-      >
-        <h2>{dialogTitle}</h2>
-        <p>{dialogBody}</p>
-        <button type="button" onClick={() => dialogRef.current?.close()}>
-          Fechar
-        </button>
-      </dialog>
+
+      <PafInfoModal open={modal === "paf"} onClose={closeModal} />
+      <MenuModal
+        open={modal === "menu"}
+        onClose={closeModal}
+        onSelect={handleMenuSelect}
+      />
+      <SupplyModal
+        open={modal === "supply"}
+        onClose={closeModal}
+        onSuccess={(text) => showMessage(text)}
+      />
+      <WithdrawModal
+        open={modal === "withdraw"}
+        onClose={closeModal}
+        onSuccess={(text) => showMessage(text)}
+      />
+      <CloseCashModal
+        open={modal === "closeCash"}
+        onClose={closeModal}
+        onMessage={showMessage}
+      />
+      <PaymentMethodsModal
+        open={modal === "paymentMethods"}
+        onClose={closeModal}
+        onSaved={(text) => showMessage(text)}
+      />
+      <SettingsModal open={modal === "settings"} onClose={closeModal} />
+      <ConfirmCloseModal
+        open={modal === "confirmClose"}
+        method={closeMethod}
+        onClose={closeModal}
+        onConfirm={() => {
+          showMessage(
+            `Fechamento (${closeMethodLabel(closeMethod ?? "default")}) — aguardando plano 05.`,
+          );
+          closeModal();
+        }}
+      />
     </div>
   );
 }

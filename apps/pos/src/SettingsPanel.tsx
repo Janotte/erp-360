@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import "./App.css";
 
 const localBaseUrl = "http://127.0.0.1:47831";
 
@@ -15,18 +14,29 @@ type OutboxStatus = {
   errors: number;
 };
 
+type SettingsPanelProps = {
+  /** Quando true, usa layout compacto para modal do PDV (sem App.css global). */
+  embedded?: boolean;
+};
+
 async function localRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${localBaseUrl}${path}`, init);
   const text = await response.text();
-  const body = text ? (JSON.parse(text) as T & { message?: string; error?: string }) : null;
+  const body = text
+    ? (JSON.parse(text) as T & { message?: string; error?: string })
+    : null;
   if (!response.ok) {
-    throw new Error(body?.message ?? body?.error ?? `Falha local (${response.status})`);
+    throw new Error(
+      body?.message ?? body?.error ?? `Falha local (${response.status})`,
+    );
   }
   return body as T;
 }
 
-export function SettingsPanel() {
-  const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
+export function SettingsPanel({ embedded = false }: SettingsPanelProps) {
+  const [health, setHealth] = useState<"checking" | "online" | "offline">(
+    "checking",
+  );
   const [config, setConfig] = useState<ConfigForm>({
     cloudBaseUrl: "",
     deviceId: "",
@@ -54,7 +64,9 @@ export function SettingsPanel() {
 
   useEffect(() => {
     void refreshStatus();
-    void localRequest<Omit<ConfigForm, "series"> & { series: number }>("/config")
+    void localRequest<Omit<ConfigForm, "series"> & { series: number }>(
+      "/config",
+    )
       .then((saved) => {
         setConfig({
           cloudBaseUrl: saved.cloudBaseUrl,
@@ -74,7 +86,9 @@ export function SettingsPanel() {
       setMessage(await action());
       await refreshStatus();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível concluir.");
+      setMessage(
+        error instanceof Error ? error.message : "Não foi possível concluir.",
+      );
     } finally {
       setBusy(null);
     }
@@ -127,75 +141,101 @@ export function SettingsPanel() {
     });
   }
 
-  return (
-    <main className="app-shell">
-      <header className="masthead">
-        <div>
-          <p className="eyebrow">ERP 360 · Terminal fiscal</p>
-          <h1>Caixa NFC-e</h1>
-        </div>
-        <div className={`runtime runtime--${health}`} role="status">
-          <span aria-hidden="true" />
-          {health === "online" ? "Runtime online" : health === "offline" ? "Runtime offline" : "Verificando"}
-        </div>
-      </header>
+  const rootClass = embedded ? "pdv-settings" : "pdv-settings pdv-settings--page";
 
-      <section className="status-strip" aria-live="polite">
+  return (
+    <div className={rootClass}>
+      {!embedded ? (
+        <header className="pdv-settings__masthead">
+          <div>
+            <p className="pdv-settings__eyebrow">ERP 360 · Terminal fiscal</p>
+            <h1>Caixa NFC-e</h1>
+          </div>
+          <div
+            className={`pdv-settings__runtime pdv-settings__runtime--${health}`}
+            role="status"
+          >
+            {health === "online"
+              ? "Runtime online"
+              : health === "offline"
+                ? "Runtime offline"
+                : "Verificando"}
+          </div>
+        </header>
+      ) : (
+        <div
+          className={`pdv-settings__runtime pdv-settings__runtime--${health}`}
+          role="status"
+        >
+          {health === "online"
+            ? "Runtime online"
+            : health === "offline"
+              ? "Runtime offline"
+              : "Verificando"}
+        </div>
+      )}
+
+      <section className="pdv-settings__status" aria-live="polite">
         <div>
-          <span className="status-label">Outbox</span>
-          <strong>{outbox.pending}</strong> pendentes
+          <span className="pdv-settings__label">Outbox</span>{" "}
+          <strong>{outbox.pending}</strong> pendentes ·{" "}
           <strong>{outbox.errors}</strong> erros
         </div>
         <p>{message}</p>
       </section>
 
-      <div className="workspace">
-        <form className="panel panel--config" onSubmit={saveConfig}>
-          <div className="panel-heading">
-            <span>01</span>
-            <div>
-              <h2>Conexão com a nuvem</h2>
-              <p>Identidade e credencial deste terminal.</p>
-            </div>
-          </div>
-
-          <label>
+      <div className="pdv-settings__workspace">
+        <form className="pdv-settings__panel" onSubmit={saveConfig}>
+          <h3>Conexão com a nuvem</h3>
+          <p className="pdv-dialog__hint">
+            Identidade e credencial deste terminal.
+          </p>
+          <label className="pdv-dialog__field">
             URL da nuvem
             <input
               type="url"
               required
               value={config.cloudBaseUrl}
               onChange={(event) =>
-                setConfig((current) => ({ ...current, cloudBaseUrl: event.target.value }))
+                setConfig((current) => ({
+                  ...current,
+                  cloudBaseUrl: event.target.value,
+                }))
               }
               placeholder="https://erp.exemplo.com"
             />
           </label>
-          <label>
+          <label className="pdv-dialog__field">
             ID do dispositivo
             <input
               required
               value={config.deviceId}
               onChange={(event) =>
-                setConfig((current) => ({ ...current, deviceId: event.target.value }))
+                setConfig((current) => ({
+                  ...current,
+                  deviceId: event.target.value,
+                }))
               }
               placeholder="UUID cadastrado na nuvem"
             />
           </label>
-          <div className="field-pair">
-            <label>
+          <div className="pdv-settings__pair">
+            <label className="pdv-dialog__field">
               Token de acesso
               <input
                 type="password"
                 required
                 value={config.accessToken}
                 onChange={(event) =>
-                  setConfig((current) => ({ ...current, accessToken: event.target.value }))
+                  setConfig((current) => ({
+                    ...current,
+                    accessToken: event.target.value,
+                  }))
                 }
                 placeholder="Bearer token"
               />
             </label>
-            <label>
+            <label className="pdv-dialog__field">
               Série
               <input
                 type="number"
@@ -203,48 +243,58 @@ export function SettingsPanel() {
                 required
                 value={config.series}
                 onChange={(event) =>
-                  setConfig((current) => ({ ...current, series: event.target.value }))
+                  setConfig((current) => ({
+                    ...current,
+                    series: event.target.value,
+                  }))
                 }
               />
             </label>
           </div>
-          <button className="primary" disabled={busy !== null} type="submit">
+          <button
+            className="pdv-dialog__primary"
+            disabled={busy !== null}
+            type="submit"
+          >
             {busy === "config" ? "Salvando…" : "Salvar configuração"}
           </button>
         </form>
 
-        <form className="panel panel--vault" onSubmit={importA1}>
-          <div className="panel-heading">
-            <span>02</span>
-            <div>
-              <h2>Cofre A1</h2>
-              <p>PEMs criptografados somente no caixa.</p>
-            </div>
-          </div>
-          <label>
+        <form className="pdv-settings__panel" onSubmit={importA1}>
+          <h3>Cofre A1</h3>
+          <p className="pdv-dialog__hint">
+            PEMs criptografados somente no caixa.
+          </p>
+          <label className="pdv-dialog__field">
             Certificado PEM
             <textarea
               required
               value={certificatePem}
               onChange={(event) => setCertificatePem(event.target.value)}
               placeholder="-----BEGIN CERTIFICATE-----"
+              rows={4}
             />
           </label>
-          <label>
+          <label className="pdv-dialog__field">
             Chave privada PEM
             <textarea
               required
               value={privateKeyPem}
               onChange={(event) => setPrivateKeyPem(event.target.value)}
               placeholder="-----BEGIN PRIVATE KEY-----"
+              rows={4}
             />
           </label>
-          <div className="field-pair">
-            <label>
+          <div className="pdv-settings__pair">
+            <label className="pdv-dialog__field">
               CNPJ
-              <input required value={taxId} onChange={(event) => setTaxId(event.target.value)} />
+              <input
+                required
+                value={taxId}
+                onChange={(event) => setTaxId(event.target.value)}
+              />
             </label>
-            <label>
+            <label className="pdv-dialog__field">
               Validade
               <input
                 type="datetime-local"
@@ -254,23 +304,36 @@ export function SettingsPanel() {
               />
             </label>
           </div>
-          <button className="secondary" disabled={busy !== null} type="submit">
+          <button
+            className="pdv-dialog__ghost"
+            disabled={busy !== null}
+            type="submit"
+          >
             {busy === "vault" ? "Importando…" : "Importar A1"}
           </button>
         </form>
       </div>
 
-      <section className="sync-dock">
+      <section className="pdv-settings__sync">
         <div>
-          <span className="status-label">Sincronização manual</span>
-          <p>Atualize o catálogo antes de abrir o caixa e envie vendas pendentes ao encerrar.</p>
+          <span className="pdv-settings__label">Sincronização manual</span>
+          <p className="pdv-dialog__hint">
+            Atualize o catálogo antes de abrir o caixa e envie vendas pendentes
+            ao encerrar.
+          </p>
         </div>
-        <div className="sync-actions">
-          <button disabled={busy !== null || health !== "online"} onClick={() => sync("pull")}>
+        <div className="pdv-dialog__actions">
+          <button
+            type="button"
+            className="pdv-dialog__ghost"
+            disabled={busy !== null || health !== "online"}
+            onClick={() => sync("pull")}
+          >
             {busy === "pull" ? "Baixando…" : "Pull snapshot"}
           </button>
           <button
-            className="primary"
+            type="button"
+            className="pdv-dialog__primary"
             disabled={busy !== null || health !== "online"}
             onClick={() => sync("push")}
           >
@@ -278,6 +341,6 @@ export function SettingsPanel() {
           </button>
         </div>
       </section>
-    </main>
+    </div>
   );
 }
