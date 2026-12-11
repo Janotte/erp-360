@@ -111,6 +111,18 @@ export async function syncStatus(): Promise<SyncStatus> {
   return localRequest<SyncStatus>("/sync/status");
 }
 
+export type SyncPushResult = {
+  sent: number;
+  synced: number;
+  errors: number;
+};
+
+export async function syncPush(): Promise<SyncPushResult> {
+  return localRequest<SyncPushResult>("/sync/push", {
+    method: "POST",
+  });
+}
+
 export async function catalogSearch(q: string): Promise<CatalogSearchItem[]> {
   const params = new URLSearchParams({ q });
   return localRequest<CatalogSearchItem[]>(

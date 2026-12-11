@@ -4,6 +4,8 @@ type PdvHeaderProps = {
   deviceId: string | null;
   series: number | null;
   clock: string;
+  outboxPending?: number;
+  outboxErrors?: number;
 };
 
 export function PdvHeader({
@@ -12,6 +14,8 @@ export function PdvHeader({
   deviceId,
   series,
   clock,
+  outboxPending = 0,
+  outboxErrors = 0,
 }: PdvHeaderProps) {
   const statusClass =
     health === "online"
@@ -35,6 +39,11 @@ export function PdvHeader({
   const serieLabel =
     series != null ? `Série ${series}` : "Série —";
 
+  const outboxLabel =
+    outboxErrors > 0
+      ? `Outbox ${outboxPending} pend. · ${outboxErrors} err.`
+      : `Outbox ${outboxPending} pend.`;
+
   return (
     <header className="pdv-header">
       <div>
@@ -46,7 +55,7 @@ export function PdvHeader({
           ●
         </span>{" "}
         {statusLabel} &nbsp; | &nbsp; {caixaLabel} &nbsp; | &nbsp;{" "}
-        {serieLabel} &nbsp; | &nbsp; {clock}
+        {serieLabel} &nbsp; | &nbsp; {outboxLabel} &nbsp; | &nbsp; {clock}
       </div>
     </header>
   );

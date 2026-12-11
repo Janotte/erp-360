@@ -8,8 +8,11 @@ import {
   health,
   LocalApiError,
   signAndQueueSale,
+  syncPush,
+  syncStatus,
   vaultStatus,
   type CatalogSearchItem,
+  type SyncStatus,
 } from "./localApi";
 import { openDanfePreview } from "./danfePreview";
 import { formatMoney } from "./format";
@@ -114,12 +117,25 @@ export function PdvApp() {
   const [runtimeHealth, setRuntimeHealth] = useState<
     "checking" | "online" | "offline"
   >("checking");
+  const [outboxStatus, setOutboxStatus] = useState<SyncStatus>({
+    pending: 0,
+    errors: 0,
+  });
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const [series, setSeries] = useState<number | null>(null);
   const [storeLabel, setStoreLabel] = useState("Loja");
   const [clock, setClock] = useState(() =>
     new Date().toLocaleString("pt-BR"),
   );
+
+  async function refreshOutboxStatus() {
+    try {
+      const status = await syncStatus();
+      setOutboxStatus(status);
+    } catch {
+      // Mantém o último status conhecido se o runtime estiver indisponível.
+    }
+  }
 
   useEffect(() => {
     const tick = window.setInterval(() => {
@@ -136,6 +152,10 @@ export function PdvApp() {
         await health();
         if (!cancelled) {
           setRuntimeHealth("online");
+        }
+        const status = await syncStatus();
+        if (!cancelled) {
+          setOutboxStatus(status);
         }
       } catch {
         if (!cancelled) {
@@ -347,9 +367,17 @@ export function PdvApp() {
       setQuantity(1);
       setLastLocalSaleId(result.localSaleId);
       setLastDanfeHtml(result.danfeHtml);
-      showMessage(
-        `NFC-e enfileirada: série ${result.series} nº ${result.number}.`,
-      );
+
+      const saleMessage = `NFC-e enfileirada: série ${result.series} nº ${result.number}.`;
+      let syncNote = " Sync pendente.";
+      try {
+        await syncPush();
+        syncNote = " Sincronizado.";
+      } catch {
+        // Venda local já ok — sync fica pendente sem falhar o fechamento.
+      }
+      await refreshOutboxStatus();
+      showMessage(`${saleMessage}${syncNote}`);
       closeModal();
       try {
         openDanfePreview(result.danfeHtml);
@@ -517,6 +545,8 @@ export function PdvApp() {
         deviceId={deviceId}
         series={series}
         clock={clock}
+        outboxPending={outboxStatus.pending}
+        outboxErrors={outboxStatus.errors}
       />
       <main className="pdv-main">
         <PdvEntry
