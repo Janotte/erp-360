@@ -39,6 +39,7 @@ const child = spawn(
     'test/stock-adjustment.test.ts',
     'test/stock.integration.test.ts',
     'test/nfe-billing.test.ts',
+    'test/nfce-devices-ranges.integration.test.ts',
     'test/nfse-settings.test.ts',
     'test/nfse-settings.integration.test.ts',
     'test/inbound-post.integration.test.ts',

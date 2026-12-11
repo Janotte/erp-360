@@ -211,6 +211,9 @@ importers:
       '@erp-360/mod-inbound':
         specifier: workspace:*
         version: link:../../packages/modules/inbound
+      '@erp-360/mod-nfce':
+        specifier: workspace:*
+        version: link:../../packages/modules/nfce
       '@erp-360/mod-nfse':
         specifier: workspace:*
         version: link:../../packages/modules/nfse
