@@ -6,6 +6,8 @@ import type { PosDatabase } from './db/client.js';
 import { openPosDb } from './db/client.js';
 import { registerConfigRoutes } from './routes/config.js';
 import { registerHealthRoute } from './routes/health.js';
+import { registerSalesRoutes } from './routes/sales.js';
+import { registerSyncRoutes } from './routes/sync.js';
 import { registerVaultRoutes } from './routes/vault.js';
 
 export const LOCAL_HOST = '127.0.0.1';
@@ -35,6 +37,8 @@ export function buildLocalServer(options: {
   registerHealthRoute(server);
   registerConfigRoutes(server, options.db);
   registerVaultRoutes(server, options.db, options.vaultSecret);
+  registerSyncRoutes(server, options.db);
+  registerSalesRoutes(server, options.db, options.vaultSecret);
 
   return server;
 }
