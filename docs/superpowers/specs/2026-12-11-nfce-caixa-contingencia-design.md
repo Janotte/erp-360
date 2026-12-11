@@ -6,10 +6,13 @@ Permitir venda com NFC-e no ponto de atendimento mesmo quando a nuvem ou (no fut
 
 Na primeira entrega **não há transmissão à SEFAZ**: o XML é montado e assinado com certificado **A1** no caixa, a DANFE pode ser vista em **PDF 80 colunas** (testes) ou impressa em térmica (produção), e as vendas pendentes sincronizam com o ERP quando a nuvem voltar.
 
+A **Frente de Caixa** opera por teclado (F-keys), com layout de cupom, menus fiscais/operacionais e configuração de formas de pagamento do PDV.
+
 ## O que já existe
 
 - ERP nuvem: Fastify (`apps/api`) + React (`apps/ui`), monorepo pnpm/turbo.
 - NF-e de entrada (DF-e), NFS-e, certificado A1 no servidor, estoque (`stock_balances` / `stock_movements` com `inbound` | `adjustment`).
+- Formas comerciais `payment_methods` + catálogo fiscal `means_of_payment` (tPag), com flags `useInPos` e afins.
 - Faturamento de OS já prevê NFC-e como entrega futura (ainda não implementada).
 - Não há PDV, série NFC-e, XML de saída ao consumidor nem app desktop.
 
@@ -20,13 +23,15 @@ Na primeira entrega **não há transmissão à SEFAZ**: o XML é montado e assin
 - Online: usa nuvem; mantém snapshot local (catálogo, saldos, faixas de numeração).
 - Sem nuvem: vende no SQLite, assina A1, imprime/exibe DANFE, enfileira **outbox**.
 - Pacotes TS compartilhados com o monorepo (`@erp-360/shared`, futuro `@erp-360/mod-nfce`) para regras de documento, preço e estoque.
-- Pagamentos na v1: **somente manuais** (dinheiro / PIX / cartão informado). Sem TEF.
+- Pagamentos na v1: **manuais** (dinheiro / PIX / cartão informado via atalhos e formas ativas do PDV). Sem TEF.
+- Formas de pagamento do PDV reutilizam `payment_methods` + `means_of_payment` (não criar catálogo paralelo); a tela do caixa configura uso no PDV (ativo, índice/tPag, gerar receber, dias, atalho F6 no PIX quando couber).
 - Estoque: baixa **local** na venda; no sync a nuvem aplica o movimento e registra divergência se o saldo nuvem não bater (venda assinada não é desfeita).
 - Numeração: série por **dispositivo**; nuvem reserva **faixas**; sem faixa e sem nuvem → bloqueia nova venda.
 - Impressão: um renderer DANFE → **PDF 80 colunas** (homologação/teste) e **ESC/POS** (produção).
 - A1 fica no cofre local do app (chave privada não sobe à nuvem).
 - Identificadores em inglês; rótulos e mensagens em português.
 - ERP web continua como backoffice/consulta; o PDV do dia a dia é o app Tauri.
+- Escopo UI v1 (**C**): shell + venda + PAF Informações + suprimento/sangria/fechamento + formas de pagamento + atalhos F6/F7/F8/F9 (cartão) operacionais; **fora** importar orçamento/OS e imagem do produto (só reserva de layout).
 
 ## Fora desta entrega
 
@@ -34,6 +39,8 @@ Na primeira entrega **não há transmissão à SEFAZ**: o XML é montado e assin
 - TEF / PIN-pad.
 - Certificado A3 / token.
 - Multi-empresa no mesmo app de caixa.
+- Importar orçamento (F11) e importar ordem de serviço (F12) — botões visíveis, ação “em breve” ou desabilitada.
+- Imagem do produto no cupom (espaço reservado vazio).
 - Baixa de estoque “só após sync”.
 - PWA como substituto do app desktop.
 
@@ -42,11 +49,11 @@ Na primeira entrega **não há transmissão à SEFAZ**: o XML é montado e assin
 ```
 ┌─────────────────────────────┐         ┌──────────────────────────┐
 │  App Caixa (Tauri Win/Linux)│         │  ERP Nuvem               │
-│  ├ UI React (PDV)           │  HTTPS  │  apps/api + apps/ui      │
+│  ├ UI React (PDV / F-keys)  │  HTTPS  │  apps/api + apps/ui      │
 │  ├ Runtime local            │◄───────►│  mod-nfce / sync         │
 │  │  · API local             │  sync   │  backoffice / consulta   │
-│  │  · SQLite                │         └──────────────────────────┘
-│  │  · Outbox                │
+│  │  · SQLite                │         │  payment_methods         │
+│  │  · Outbox                │         └──────────────────────────┘
 │  ├ Assinador A1             │
 │  └ Impressor (PDF | ESC/POS)│
 └─────────────────────────────┘
@@ -54,45 +61,128 @@ Na primeira entrega **não há transmissão à SEFAZ**: o XML é montado e assin
 ```
 
 **Fronteiras**
-- Nuvem: verdade após sync (documentos, estoque reconciliado, cadastros mestres, faixas).
-- Caixa: verdade operacional no momento da venda (número da faixa local, saldo local, XML assinado).
+- Nuvem: verdade após sync (documentos, estoque reconciliado, cadastros mestres, faixas, formas de pagamento).
+- Caixa: verdade operacional no momento da venda (número da faixa local, saldo local, XML assinado, movimentos de caixa locais).
 - Dispositivo registrado (`deviceId` + credencial de tenant).
 
 ## Componentes
 
 | Peça | Responsabilidade |
 |---|---|
-| UI PDV | Busca, carrinho, pagamento manual, fechar venda, reimpressão, status de sync |
-| Runtime local | Modo online/offline, orquestração da venda, outbox, impressão |
-| SQLite | Snapshot + vendas locais + outbox + faixas |
+| UI PDV | Frente de caixa (topo/corpo/rodapé), F-keys, modais, cupom |
+| Runtime local | Modo online/offline, venda, caixa (suprimento/sangria), outbox, impressão |
+| SQLite | Snapshot + vendas + outbox + faixas + movimentos de caixa locais |
 | Assinador A1 | Monta e assina XML NFC-e (sem transmitir na v1) |
 | Impressor | DANFE → PDF 80 colunas e/ou ESC/POS |
-| Sync worker | Push outbox; pull catálogo/saldos/séries |
+| Sync worker | Push outbox (vendas + caixa); pull catálogo/saldos/séries/formas |
 | Nuvem `mod-nfce` | Ingesta sync, reconcilia estoque, consulta no ERP |
+
+## UI — Frente de Caixa
+
+Três faixas; atalhos por teclas de função.
+
+### Topo
+
+- Busca de item por **nome, código, código de barras ou SKU** (catálogo).
+- Campo **quantidade**.
+- Exibição do **valor unitário** do item em foco.
+
+### Corpo
+
+- Lista no formato de **cupom** (itens da venda aberta).
+- Reserva de área para **imagem do produto** (vazia na v1).
+
+### Rodapé (F-keys)
+
+**Idle (sem venda aberta)**
+
+| Tecla | Ação |
+|---|---|
+| F2 | Abre NFC-e |
+| F5 | Consulta preço |
+| F9 | Menu fiscal |
+| F10 | Menu |
+| F11 | Importa orçamento *(reservado)* |
+| F12 | Importa ordem de serviço *(reservado)* |
+
+**Em venda**
+
+| Tecla | Ação |
+|---|---|
+| F3 | Fecha NFC-e |
+| F5 | Consulta preço |
+| F6 | Fecha no PIX |
+| F7 | Fecha no dinheiro |
+| F8 | Desconto |
+| F9 | Fecha no cartão |
+| F10 | Menu |
+| F11 | Importa orçamento *(reservado)* |
+| F12 | Importa ordem de serviço *(reservado)* |
+
+Inclusão: selecionar item + informar quantidade → adiciona à lista do cupom.
+
+### F9 Menu fiscal (idle) — Identificação do PAF-NFC-e
+
+Modal **Informações**:
+
+- **Empresa desenvolvedora:** CNPJ, razão social, endereço, telefone, contato.
+- **PAF-NFC-e:** nome comercial e versão.
+- **Arquitetura do sistema de gestão:** tipo de armazenamento; dados integralmente armazenados fora do estabelecimento em equipamento diverso do especificado.
+- **Arquitetura do PAF-NFC-e:** tipo de armazenamento = PAF-NFC-e interno; programa integralmente executado no estabelecimento em equipamento diverso do especificado.
+
+Textos/valores de conformidade configuráveis (ou constantes de build) para não hardcodar só na UI.
+
+### F10 Menu
+
+Modais com **ESC | Voltar** e **F3 | Confirmar**.
+
+**Suprimento de caixa**  
+Campo: valor do reforço.
+
+**Sangria de caixa**  
+Campo: valor da retirada.
+
+**Fechamento de caixa**  
+- Datas: inicial e final.  
+- Horas: inicial e final.  
+- Checkboxes: Caixas · Relacionar contas recebidas · Exportar para PDF.
+
+**Formas de pagamento**  
+Grade editável alinhada a `payment_methods` / `means_of_payment`:
+
+| Ativo | Forma | Meio (tPag) | Gerar receber | Dias venc. | Extras |
+|---|---|---|---|---|---|
+| ☐ | Dinheiro | 01 | ☐ | | |
+| ☐ | Cartão crédito | 03 | ☐ | 30 | |
+| ☐ | Cartão débito | 04 | ☐ | 1 | |
+| ☐ | PIX | 20 | ☐ | 0 | Manual/Estático · Finalização com F6 |
+| ☐ | … | select tPag | ☐ | | |
+
+Linhas extras para novas formas. Persistência na nuvem (com cache local para o PDV).
 
 ## Fluxo da venda
 
-1. Validar itens, preços e saldo local.
-2. Reservar próximo número da série/faixa do dispositivo.
-3. Baixar estoque no SQLite.
-4. Gerar XML → assinar A1 → persistir venda `signed_local`.
-5. Emitir DANFE (PDF 80 colunas e/ou térmica).
-6. Se nuvem ok: sync imediato; senão outbox `pending_sync`.
-7. UI confirma sucesso mesmo com sync pendente.
+1. F2 abre venda (ou início implícito ao adicionar o primeiro item — preferência: **F2 abre** explicitamente).
+2. Busca/seleção + quantidade → item no cupom; estoque local ainda não baixa (baixa no fechamento).
+3. F8 aplica desconto (regras a detalhar no plano: item ou total, % ou valor).
+4. F6 / F7 / F9 (cartão) / F3: fechar com a forma escolhida (manual, sem TEF).
+5. Reservar número da faixa; baixar estoque local; gerar XML → assinar A1 → `signed_local`.
+6. DANFE (PDF 80 colunas e/ou térmica).
+7. Sync imediato se nuvem ok; senão outbox `pending_sync`.
 
-**Estados locais:** `draft` → `signed_local` → `synced` | `sync_error` (retry).
+**Estados locais da venda:** `draft` → `signed_local` → `synced` | `sync_error` (retry).
 
 ## Numeração e sync
 
 - Série NFC-e por dispositivo, cadastrada na nuvem.
 - Pull de faixa (próximos N números); consumo local; no sync, confirma usados e repõe faixa.
-- Outbox idempotente por (`deviceId`, `localSaleId`).
+- Outbox idempotente por (`deviceId`, `localSaleId`) e eventos de caixa (`cash_supply`, `cash_withdraw`, fechamento).
 - Nuvem grava documento (XML assinado), pagamentos manuais e movimento de estoque de saída NFC-e.
 - Rejeição de sync: permanece `sync_error` com motivo; não reutiliza número.
 
 ## Estoque
 
-- Baixa local na confirmação da venda.
+- Baixa local na **confirmação** da venda (fechamento).
 - Sync aplica a mesma baixa na nuvem.
 - Divergência de saldo na nuvem → registra para ajuste; não invalida XML já assinado.
 - Tela Estoque do ERP permanece para inventário/ajuste após sync.
@@ -110,23 +200,26 @@ Na primeira entrega **não há transmissão à SEFAZ**: o XML é montado e assin
 | Camada | Tecnologia |
 |---|---|
 | App desktop | Tauri 2 (Windows + Linux) |
-| UI | React (alinhada ao `apps/ui`) |
+| UI | React (alinhada ao `apps/ui`), foco em teclado |
 | Runtime / API local | TypeScript (espírito Fastify/Node no host) |
 | Banco local | SQLite + Drizzle (ou equivalente alinhado ao monorepo) |
 | Nuvem | `apps/api` + pacote `mod-nfce` |
 | Domínio compartilhado | `@erp-360/shared` + regras NFC-e compartilhadas |
+| Pagamentos | `payment_methods` + `means_of_payment` existentes |
 | Sync | Outbox + HTTPS idempotente |
 | DANFE | Renderer único → PDF 80 colunas / ESC/POS |
 
 ## Testes
 
-- Unitário: XML, faixa/numeração, baixa local, outbox idempotente.
-- Integração nuvem: sync aceita venda assinada e aplica estoque.
-- Manual: venda online; derrubar API → venda local + PDF 80 colunas; restaurar → sync e conferência no ERP.
+- Unitário: XML, faixa/numeração, baixa local, outbox idempotente, atalhos de pagamento.
+- Integração nuvem: sync aceita venda assinada e aplica estoque; formas POS; movimentos de caixa.
+- Manual: idle/venda com F-keys; PDF 80 colunas; PAF Informações; suprimento/sangria; derrubar API → venda local → sync.
 
 ## Fases seguintes (não v1)
 
 1. Transmissão SEFAZ + contingência fiscal oficial.
 2. TEF.
 3. Cancelamento / inutilização / eventos.
-4. Ajustes finos de reconciliação de estoque e inutilização de faixas.
+4. Importar orçamento e ordem de serviço (F11/F12).
+5. Imagem do produto no cupom.
+6. Ajustes finos de reconciliação de estoque e inutilização de faixas.
