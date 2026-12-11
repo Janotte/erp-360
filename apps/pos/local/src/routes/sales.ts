@@ -184,6 +184,7 @@ export function registerSalesRoutes(
           error: 'insufficient_stock',
           itemId: error.itemId,
           code: error.code,
+          message: `Estoque insuficiente para o item ${error.code}.`,
         });
       }
       throw error;

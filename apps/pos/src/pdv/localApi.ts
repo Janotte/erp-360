@@ -82,14 +82,28 @@ async function localRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${localBaseUrl}${path}`, init);
   const text = await response.text();
   const body = text
-    ? (JSON.parse(text) as T & { message?: string; error?: string })
+    ? (JSON.parse(text) as T & {
+        message?: string;
+        error?: string;
+        code?: string;
+      })
     : null;
   if (!response.ok) {
-    const code = body?.error;
+    const errorCode = body?.error;
+    let message = body?.message;
+    if (!message && errorCode === "insufficient_stock") {
+      const itemCode =
+        typeof body?.code === "string" && body.code.trim()
+          ? body.code.trim()
+          : null;
+      message = itemCode
+        ? `Estoque insuficiente para o item ${itemCode}.`
+        : "Estoque insuficiente.";
+    }
     throw new LocalApiError(
       response.status,
-      body?.message ?? code ?? `Falha local (${response.status})`,
-      typeof code === "string" ? code : undefined,
+      message ?? errorCode ?? `Falha local (${response.status})`,
+      typeof errorCode === "string" ? errorCode : undefined,
     );
   }
   return body as T;

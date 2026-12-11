@@ -204,6 +204,7 @@ test('sign-and-queue com estoque insuficiente retorna 409 e não consome número
     error: 'insufficient_stock',
     itemId: ITEM_ID,
     code: '000001',
+    message: 'Estoque insuficiente para o item 000001.',
   });
   assert.equal(
     connection.db.select().from(numberRanges).where(eq(numberRanges.id, 'range-1')).get()

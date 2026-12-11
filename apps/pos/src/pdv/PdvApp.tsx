@@ -400,6 +400,17 @@ export function PdvApp() {
         );
       }
       if (
+        error instanceof LocalApiError &&
+        error.status === 409 &&
+        error.code === "insufficient_stock"
+      ) {
+        throw new Error(
+          error.message && error.message !== "insufficient_stock"
+            ? error.message
+            : "Estoque insuficiente.",
+        );
+      }
+      if (
         error instanceof Error &&
         /certificate vault is not configured/i.test(error.message)
       ) {

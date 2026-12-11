@@ -1,10 +1,7 @@
 /** Abre a DANFE HTML em janela imprimível. */
 export function openDanfePreview(html: string): void {
-  const win = window.open(
-    "",
-    "erp360-danfe",
-    "noopener,noreferrer,width=420,height=720",
-  );
+  // Sem noopener/noreferrer: esses features anulam o handle e impedem document.write/print.
+  const win = window.open("", "nfce-danfe", "width=420,height=720");
   if (!win) {
     throw new Error(
       "Pop-up bloqueado. Permita janelas para visualizar a DANFE.",
