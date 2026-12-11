@@ -10,6 +10,7 @@ import {
   nfceDocumentPayments,
   nfceDocuments,
   nfceNumberRanges,
+  nfceStockDivergences,
 } from '@erp-360/mod-nfce';
 import { round4 } from '@erp-360/shared';
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
@@ -63,11 +64,19 @@ const syncBody = z.object({
   cashMovements: z.array(cashMovementSchema).default([]),
 });
 
+type StockDivergenceResult = {
+  itemId: string;
+  quantityRequested: string;
+  quantityAvailable: string;
+  quantityShort: string;
+};
+
 type SaleResult = {
   localSaleId: string;
   status: 'accepted' | 'duplicate' | 'rejected';
   reason?: string;
   documentId?: string;
+  divergences?: StockDivergenceResult[];
 };
 
 type CashMovementResult = {
@@ -278,7 +287,17 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
             );
           }
 
-          const stock = new Map<string, { quantityAfter: number; averageCost: number }>();
+          const stock = new Map<
+            string,
+            {
+              quantityAfter: number;
+              averageCost: number;
+              quantityAvailable: number;
+              quantityRequested: number;
+              quantityMoved: number;
+              quantityShort: number;
+            }
+          >();
           for (const itemId of [...quantities.keys()].sort()) {
             const reference = sale.items.find((item) => item.itemId === itemId);
             const [item] = await tx
@@ -324,16 +343,19 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
               throw new SyncRejection('Não foi possível ler o saldo do item.');
             }
 
-            const quantity = round4(Number(balance.quantity));
-            const requested = quantities.get(itemId) ?? 0;
-            if (quantity < requested) {
-              throw new SyncRejection(
-                `Estoque insuficiente para o item ${reference?.code || itemId}.`,
-              );
-            }
+            const quantityAvailable = round4(Number(balance.quantity));
+            const quantityRequested = quantities.get(itemId) ?? 0;
+            const quantityMoved = round4(
+              Math.min(quantityAvailable, quantityRequested),
+            );
+            const quantityShort = round4(quantityRequested - quantityMoved);
             stock.set(itemId, {
-              quantityAfter: round4(quantity - requested),
+              quantityAfter: round4(quantityAvailable - quantityMoved),
               averageCost: round4(Number(balance.averageCost)),
+              quantityAvailable,
+              quantityRequested,
+              quantityMoved,
+              quantityShort,
             });
           }
 
@@ -384,9 +406,21 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
               );
           }
 
+          const remainingToMove = new Map(
+            [...stock.entries()].map(([itemId, balance]) => [
+              itemId,
+              balance.quantityMoved,
+            ]),
+          );
           const movements = savedItems.flatMap((item) => {
             const balance = stock.get(item.itemId);
             if (!balance) return [];
+            const remaining = remainingToMove.get(item.itemId) ?? 0;
+            if (remaining <= 0) return [];
+            const lineQuantity = round4(Number(item.quantity));
+            const moved = round4(Math.min(lineQuantity, remaining));
+            if (moved <= 0) return [];
+            remainingToMove.set(item.itemId, round4(remaining - moved));
             return [
               {
                 tenantId,
@@ -395,7 +429,7 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
                 nfceDocumentId: document.id,
                 nfceDocumentItemId: item.id,
                 direction: 'out' as const,
-                quantity: item.quantity,
+                quantity: moved.toFixed(4),
                 unitCost: balance.averageCost.toFixed(4),
                 occurredOn: sale.occurredOn,
               },
@@ -403,6 +437,27 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
           });
           if (movements.length > 0) {
             await tx.insert(stockMovements).values(movements);
+          }
+
+          const divergences = [...stock.entries()]
+            .filter(([, balance]) => balance.quantityShort > 0)
+            .map(([itemId, balance]) => ({
+              itemId,
+              quantityRequested: balance.quantityRequested.toFixed(4),
+              quantityAvailable: balance.quantityAvailable.toFixed(4),
+              quantityShort: balance.quantityShort.toFixed(4),
+            }));
+          if (divergences.length > 0) {
+            await tx.insert(nfceStockDivergences).values(
+              divergences.map((divergence) => ({
+                tenantId,
+                documentId: document.id,
+                itemId: divergence.itemId,
+                quantityRequested: divergence.quantityRequested,
+                quantityAvailable: divergence.quantityAvailable,
+                quantityShort: divergence.quantityShort,
+              })),
+            );
           }
 
           await tx
@@ -415,13 +470,20 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
               ),
             );
 
-          return { status: 'accepted' as const, documentId: document.id };
+          return {
+            status: 'accepted' as const,
+            documentId: document.id,
+            divergences: divergences.length > 0 ? divergences : undefined,
+          };
         });
 
         sales.push({
           localSaleId: sale.localSaleId,
           status: result.status,
           documentId: result.documentId,
+          ...(result.status === 'accepted' && result.divergences
+            ? { divergences: result.divergences }
+            : {}),
         });
       } catch (error) {
         if (error instanceof SyncRejection) {

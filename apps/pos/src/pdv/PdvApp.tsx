@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 
-import { addCartLine, type CartLine } from "./cart";
+import { addCartLine, cartTotals, type CartLine } from "./cart";
 import {
   catalogSearch,
+  fetchSaleDanfe,
   getConfig,
   health,
   LocalApiError,
   signAndQueueSale,
+  syncPush,
+  syncStatus,
   vaultStatus,
   type CatalogSearchItem,
+  type SyncStatus,
 } from "./localApi";
+import { openDanfePreview } from "./danfePreview";
 import { formatMoney } from "./format";
 import { CloseCashModal } from "./modals/CloseCashModal";
 import { ConfirmCloseModal } from "./modals/ConfirmCloseModal";
+import { DiscountModal } from "./modals/DiscountModal";
 import { MenuModal, type MenuOption } from "./modals/MenuModal";
 import { PafInfoModal } from "./modals/PafInfoModal";
 import { PaymentMethodsModal } from "./modals/PaymentMethodsModal";
@@ -39,7 +45,8 @@ type ModalKind =
   | "closeCash"
   | "paymentMethods"
   | "settings"
-  | "confirmClose";
+  | "confirmClose"
+  | "discount";
 
 function pickCatalogItem(
   query: string,
@@ -84,8 +91,6 @@ function closeMethodLabel(method: PdvCloseMethod): string {
       return "PIX";
     case "card":
       return "Cartão";
-    case "discount":
-      return "Desconto";
     default:
       return "Fecha cupom";
   }
@@ -95,6 +100,7 @@ export function PdvApp() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const [lines, setLines] = useState<CartLine[]>([]);
+  const [discountCents, setDiscountCents] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [consulted, setConsulted] = useState<CatalogSearchItem | null>(null);
   const [saleOpen, setSaleOpen] = useState(false);
@@ -105,16 +111,31 @@ export function PdvApp() {
 
   const [modal, setModal] = useState<ModalKind>(null);
   const [closeMethod, setCloseMethod] = useState<PdvCloseMethod | null>(null);
+  const [lastLocalSaleId, setLastLocalSaleId] = useState<string | null>(null);
+  const [lastDanfeHtml, setLastDanfeHtml] = useState<string | null>(null);
 
   const [runtimeHealth, setRuntimeHealth] = useState<
     "checking" | "online" | "offline"
   >("checking");
+  const [outboxStatus, setOutboxStatus] = useState<SyncStatus>({
+    pending: 0,
+    errors: 0,
+  });
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const [series, setSeries] = useState<number | null>(null);
   const [storeLabel, setStoreLabel] = useState("Loja");
   const [clock, setClock] = useState(() =>
     new Date().toLocaleString("pt-BR"),
   );
+
+  async function refreshOutboxStatus() {
+    try {
+      const status = await syncStatus();
+      setOutboxStatus(status);
+    } catch {
+      // Mantém o último status conhecido se o runtime estiver indisponível.
+    }
+  }
 
   useEffect(() => {
     const tick = window.setInterval(() => {
@@ -131,6 +152,10 @@ export function PdvApp() {
         await health();
         if (!cancelled) {
           setRuntimeHealth("online");
+        }
+        const status = await syncStatus();
+        if (!cancelled) {
+          setOutboxStatus(status);
         }
       } catch {
         if (!cancelled) {
@@ -165,6 +190,9 @@ export function PdvApp() {
       window.clearInterval(timer);
     };
   }, []);
+
+  const itemsTotalCents = cartTotals(lines).totalCents;
+  const effectiveDiscountCents = Math.min(discountCents, itemsTotalCents);
 
   const selectedLine =
     selectedKey != null
@@ -268,6 +296,7 @@ export function PdvApp() {
   function handleOpenSale() {
     setSaleOpen(true);
     setLines([]);
+    setDiscountCents(0);
     setSelectedKey(null);
     setConsulted(null);
     setSearch("");
@@ -276,14 +305,18 @@ export function PdvApp() {
     focusSearch();
   }
 
+  function handleDiscount() {
+    if (lines.length === 0) {
+      showMessage("Carrinho vazio. Adicione itens antes do desconto.", true);
+      return;
+    }
+    setModal("discount");
+    showMessage("Informe o desconto da venda (F3 confirma).");
+  }
+
   function handleCloseAttempt(method: PdvCloseMethod) {
     if (lines.length === 0) {
       showMessage("Carrinho vazio. Adicione itens antes de fechar.", true);
-      return;
-    }
-
-    if (method === "discount") {
-      showMessage("Desconto completo no plano 05", true);
       return;
     }
 
@@ -297,12 +330,6 @@ export function PdvApp() {
 
     if (lines.length === 0) {
       showMessage("Carrinho vazio. Adicione itens antes de fechar.", true);
-      closeModal();
-      return;
-    }
-
-    if (method === "discount") {
-      showMessage("Desconto completo no plano 05", true);
       closeModal();
       return;
     }
@@ -326,20 +353,42 @@ export function PdvApp() {
       lines,
       method,
       cnpj: status.taxId,
+      discountAmount: effectiveDiscountCents,
     });
 
     try {
       const result = await signAndQueueSale(body);
       setLines([]);
+      setDiscountCents(0);
       setSelectedKey(null);
       setConsulted(null);
       setSaleOpen(false);
       setSearch("");
       setQuantity(1);
-      showMessage(
-        `NFC-e enfileirada: série ${result.series} nº ${result.number}.`,
-      );
+      setLastLocalSaleId(result.localSaleId);
+      setLastDanfeHtml(result.danfeHtml);
+
+      const saleMessage = `NFC-e enfileirada: série ${result.series} nº ${result.number}.`;
+      let syncNote = " Sync pendente.";
+      try {
+        await syncPush();
+        syncNote = " Sincronizado.";
+      } catch {
+        // Venda local já ok — sync fica pendente sem falhar o fechamento.
+      }
+      await refreshOutboxStatus();
+      showMessage(`${saleMessage}${syncNote}`);
       closeModal();
+      try {
+        openDanfePreview(result.danfeHtml);
+      } catch (previewError) {
+        showMessage(
+          previewError instanceof Error
+            ? previewError.message
+            : "DANFE gerada, mas a janela de impressão foi bloqueada.",
+          true,
+        );
+      }
     } catch (error) {
       if (
         error instanceof LocalApiError &&
@@ -348,6 +397,17 @@ export function PdvApp() {
       ) {
         throw new Error(
           "Faixa de numeração esgotada ou indisponível. Atualize a numeração no sync.",
+        );
+      }
+      if (
+        error instanceof LocalApiError &&
+        error.status === 409 &&
+        error.code === "insufficient_stock"
+      ) {
+        throw new Error(
+          error.message && error.message !== "insufficient_stock"
+            ? error.message
+            : "Estoque insuficiente.",
         );
       }
       if (
@@ -362,8 +422,48 @@ export function PdvApp() {
     }
   }
 
+  async function handleReprintLastDanfe() {
+    if (lastDanfeHtml) {
+      try {
+        openDanfePreview(lastDanfeHtml);
+        showMessage("Reimprimindo última DANFE.");
+      } catch (error) {
+        showMessage(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a DANFE.",
+          true,
+        );
+      }
+      return;
+    }
+
+    if (!lastLocalSaleId) {
+      showMessage("Nenhuma NFC-e fechada nesta sessão para reimprimir.", true);
+      return;
+    }
+
+    try {
+      const danfe = await fetchSaleDanfe(lastLocalSaleId);
+      setLastDanfeHtml(danfe.danfeHtml);
+      openDanfePreview(danfe.danfeHtml);
+      showMessage("Reimprimindo última DANFE.");
+    } catch (error) {
+      showMessage(
+        error instanceof Error
+          ? error.message
+          : "DANFE indisponível para reimpressão.",
+        true,
+      );
+    }
+  }
+
   function handleMenuSelect(option: MenuOption) {
     switch (option) {
+      case "reprintDanfe":
+        closeModal();
+        void handleReprintLastDanfe();
+        return;
       case "supply":
         setModal("supply");
         return;
@@ -422,7 +522,7 @@ export function PdvApp() {
         handleCloseAttempt("cash");
         return;
       case "F8":
-        handleCloseAttempt("discount");
+        handleDiscount();
         return;
       case "F9":
         handleCloseAttempt("card");
@@ -445,6 +545,7 @@ export function PdvApp() {
     onPaf: () => setModal("paf"),
     onMenu: () => setModal("menu"),
     onCloseAttempt: handleCloseAttempt,
+    onDiscount: handleDiscount,
   });
 
   return (
@@ -455,6 +556,8 @@ export function PdvApp() {
         deviceId={deviceId}
         series={series}
         clock={clock}
+        outboxPending={outboxStatus.pending}
+        outboxErrors={outboxStatus.errors}
       />
       <main className="pdv-main">
         <PdvEntry
@@ -471,6 +574,7 @@ export function PdvApp() {
           <PdvReceipt
             lines={lines}
             selectedKey={selectedKey}
+            discountCents={effectiveDiscountCents}
             onSelect={(key) => {
               setSelectedKey(key);
               setConsulted(null);
@@ -479,13 +583,24 @@ export function PdvApp() {
           <PdvProductPanel product={panelProduct} />
         </section>
       </main>
-      <PdvFooter saleOpen={saleOpen} onAction={handleAction} />
+      <PdvFooter
+        saleOpen={saleOpen}
+        onAction={handleAction}
+        onReprintDanfe={
+          lastLocalSaleId || lastDanfeHtml
+            ? () => {
+                void handleReprintLastDanfe();
+              }
+            : undefined
+        }
+      />
 
       <PafInfoModal open={modal === "paf"} onClose={closeModal} />
       <MenuModal
         open={modal === "menu"}
         onClose={closeModal}
         onSelect={handleMenuSelect}
+        reprintEnabled={Boolean(lastLocalSaleId || lastDanfeHtml)}
       />
       <SupplyModal
         open={modal === "supply"}
@@ -513,6 +628,20 @@ export function PdvApp() {
         method={closeMethod}
         onClose={closeModal}
         onConfirm={handleConfirmClose}
+      />
+      <DiscountModal
+        open={modal === "discount"}
+        itemsTotalCents={itemsTotalCents}
+        initialDiscountCents={effectiveDiscountCents}
+        onClose={closeModal}
+        onConfirm={(cents) => {
+          setDiscountCents(cents);
+          showMessage(
+            cents > 0
+              ? `Desconto aplicado: ${formatMoney(cents)}.`
+              : "Desconto removido.",
+          );
+        }}
       />
     </div>
   );

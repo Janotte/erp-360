@@ -49,3 +49,45 @@ test("buildSignAndQueueBody mounts homologation sale for PIX", () => {
   assert.equal(body.items[0]?.totalAmount, 300);
   assert.equal(body.items[0]?.description, "PRODUTO");
 });
+
+test("buildSignAndQueueBody aplica desconto no pagamento e no body", () => {
+  const body = buildSignAndQueueBody({
+    lines: [sampleLine],
+    method: "cash",
+    cnpj: "12345678000195",
+    discountAmount: 50,
+    localSaleId: "sale-discount",
+    occurredOn: "2026-12-11",
+  });
+
+  assert.equal(body.discountAmount, 50);
+  assert.deepEqual(body.payments, [{ meansCode: "01", amount: 250 }]);
+});
+
+test("buildSignAndQueueBody com desconto zero mantém total dos itens", () => {
+  const body = buildSignAndQueueBody({
+    lines: [sampleLine],
+    method: "card",
+    cnpj: "12345678000195",
+    discountAmount: 0,
+    localSaleId: "sale-zero-discount",
+    occurredOn: "2026-12-11",
+  });
+
+  assert.equal(body.discountAmount, 0);
+  assert.deepEqual(body.payments, [{ meansCode: "03", amount: 300 }]);
+});
+
+test("buildSignAndQueueBody com desconto igual ao total zera pagamento", () => {
+  const body = buildSignAndQueueBody({
+    lines: [sampleLine],
+    method: "default",
+    cnpj: "12345678000195",
+    discountAmount: 300,
+    localSaleId: "sale-full-discount",
+    occurredOn: "2026-12-11",
+  });
+
+  assert.equal(body.discountAmount, 300);
+  assert.deepEqual(body.payments, [{ meansCode: "01", amount: 0 }]);
+});

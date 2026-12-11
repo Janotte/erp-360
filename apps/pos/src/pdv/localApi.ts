@@ -82,14 +82,28 @@ async function localRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${localBaseUrl}${path}`, init);
   const text = await response.text();
   const body = text
-    ? (JSON.parse(text) as T & { message?: string; error?: string })
+    ? (JSON.parse(text) as T & {
+        message?: string;
+        error?: string;
+        code?: string;
+      })
     : null;
   if (!response.ok) {
-    const code = body?.error;
+    const errorCode = body?.error;
+    let message = body?.message;
+    if (!message && errorCode === "insufficient_stock") {
+      const itemCode =
+        typeof body?.code === "string" && body.code.trim()
+          ? body.code.trim()
+          : null;
+      message = itemCode
+        ? `Estoque insuficiente para o item ${itemCode}.`
+        : "Estoque insuficiente.";
+    }
     throw new LocalApiError(
       response.status,
-      body?.message ?? code ?? `Falha local (${response.status})`,
-      typeof code === "string" ? code : undefined,
+      message ?? errorCode ?? `Falha local (${response.status})`,
+      typeof errorCode === "string" ? errorCode : undefined,
     );
   }
   return body as T;
@@ -109,6 +123,18 @@ export async function getConfig(): Promise<DeviceConfig> {
 
 export async function syncStatus(): Promise<SyncStatus> {
   return localRequest<SyncStatus>("/sync/status");
+}
+
+export type SyncPushResult = {
+  sent: number;
+  synced: number;
+  errors: number;
+};
+
+export async function syncPush(): Promise<SyncPushResult> {
+  return localRequest<SyncPushResult>("/sync/push", {
+    method: "POST",
+  });
 }
 
 export async function catalogSearch(q: string): Promise<CatalogSearchItem[]> {
@@ -212,6 +238,14 @@ export type SignAndQueueSaleResult = {
   series: number;
   number: number;
   status: "signed_local";
+  accessKey: string;
+  danfeHtml: string;
+};
+
+export type SaleDanfeResult = {
+  localSaleId: string;
+  accessKey: string | null;
+  danfeHtml: string;
 };
 
 export async function signAndQueueSale(
@@ -222,4 +256,12 @@ export async function signAndQueueSale(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export async function fetchSaleDanfe(
+  localSaleId: string,
+): Promise<SaleDanfeResult> {
+  return localRequest<SaleDanfeResult>(
+    `/sales/${encodeURIComponent(localSaleId)}/danfe`,
+  );
 }

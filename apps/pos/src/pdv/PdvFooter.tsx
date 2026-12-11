@@ -20,6 +20,8 @@ type FooterButton = {
 type PdvFooterProps = {
   saleOpen: boolean;
   onAction: (key: PdvFooterAction) => void;
+  /** Quando definido, exibe atalho de reimpressão da última DANFE. */
+  onReprintDanfe?: () => void;
 };
 
 const IDLE_BUTTONS: FooterButton[] = [
@@ -50,7 +52,11 @@ const SALE_BUTTONS: FooterButton[] = [
   { key: "F10", label: "Menu" },
 ];
 
-export function PdvFooter({ saleOpen, onAction }: PdvFooterProps) {
+export function PdvFooter({
+  saleOpen,
+  onAction,
+  onReprintDanfe,
+}: PdvFooterProps) {
   const buttons = saleOpen ? SALE_BUTTONS : IDLE_BUTTONS;
 
   return (
@@ -72,6 +78,11 @@ export function PdvFooter({ saleOpen, onAction }: PdvFooterProps) {
           ) : null}
         </button>
       ))}
+      {onReprintDanfe ? (
+        <button type="button" onClick={onReprintDanfe}>
+          Reimprimir DANFE
+        </button>
+      ) : null}
     </footer>
   );
 }

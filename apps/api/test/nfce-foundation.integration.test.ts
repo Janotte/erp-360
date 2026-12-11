@@ -10,6 +10,7 @@ import {
   nfceDocumentPayments,
   nfceDocuments,
   nfceNumberRanges,
+  nfceStockDivergences,
 } from '@erp-360/mod-nfce';
 import { and, eq } from 'drizzle-orm';
 
@@ -34,6 +35,12 @@ type SyncResponse = {
     status: 'accepted' | 'duplicate' | 'rejected';
     reason?: string;
     documentId?: string;
+    divergences?: Array<{
+      itemId: string;
+      quantityRequested: string;
+      quantityAvailable: string;
+      quantityShort: string;
+    }>;
   }>;
   cashMovements: Array<{
     localMovementId: string;
@@ -95,6 +102,9 @@ describe('fundação NFC-e', { concurrency: false }, () => {
   after(async () => {
     if (tenantId) {
       await db.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId));
+      await db
+        .delete(nfceStockDivergences)
+        .where(eq(nfceStockDivergences.tenantId, tenantId));
       await db
         .delete(nfceDocumentPayments)
         .where(eq(nfceDocumentPayments.tenantId, tenantId));
@@ -312,7 +322,7 @@ describe('fundação NFC-e', { concurrency: false }, () => {
     assert.equal(range?.nextNumber, 2);
   });
 
-  it('rejeita venda sem estoque e preserva o saldo', async () => {
+  it('aceita venda com estoque parcial e registra divergência', async () => {
     const response = await app.inject({
       method: 'POST',
       url: '/nfce/sync',
@@ -326,16 +336,24 @@ describe('fundação NFC-e', { concurrency: false }, () => {
 
     assert.equal(response.statusCode, 200, response.body);
     const body = response.json() as SyncResponse;
-    assert.equal(body.sales[0]?.status, 'rejected');
+    assert.equal(body.sales[0]?.status, 'accepted');
+    assert.deepEqual(body.sales[0]?.divergences, [
+      {
+        itemId,
+        quantityRequested: '8.0000',
+        quantityAvailable: '7.0000',
+        quantityShort: '1.0000',
+      },
+    ]);
 
     const [balance] = await db
       .select({ quantity: stockBalances.quantity })
       .from(stockBalances)
       .where(and(eq(stockBalances.tenantId, tenantId), eq(stockBalances.itemId, itemId)));
-    assert.equal(Number(balance?.quantity), 7);
+    assert.equal(Number(balance?.quantity), 0);
 
     const [document] = await db
-      .select({ id: nfceDocuments.id })
+      .select({ id: nfceDocuments.id, status: nfceDocuments.status })
       .from(nfceDocuments)
       .where(
         and(
@@ -343,7 +361,110 @@ describe('fundação NFC-e', { concurrency: false }, () => {
           eq(nfceDocuments.localSaleId, 'venda-sem-estoque'),
         ),
       );
-    assert.equal(document, undefined);
+    assert.ok(document?.id);
+    assert.equal(document.status, 'accepted');
+    assert.equal(body.sales[0]?.documentId, document.id);
+
+    const [movement] = await db
+      .select({
+        quantity: stockMovements.quantity,
+        nfceDocumentId: stockMovements.nfceDocumentId,
+      })
+      .from(stockMovements)
+      .where(
+        and(
+          eq(stockMovements.tenantId, tenantId),
+          eq(stockMovements.nfceDocumentId, document.id),
+        ),
+      );
+    assert.equal(movement?.quantity, '7.0000');
+
+    const [divergence] = await db
+      .select({
+        itemId: nfceStockDivergences.itemId,
+        quantityRequested: nfceStockDivergences.quantityRequested,
+        quantityAvailable: nfceStockDivergences.quantityAvailable,
+        quantityShort: nfceStockDivergences.quantityShort,
+      })
+      .from(nfceStockDivergences)
+      .where(
+        and(
+          eq(nfceStockDivergences.tenantId, tenantId),
+          eq(nfceStockDivergences.documentId, document.id),
+        ),
+      );
+    assert.deepEqual(divergence, {
+      itemId,
+      quantityRequested: '8.0000',
+      quantityAvailable: '7.0000',
+      quantityShort: '1.0000',
+    });
+
+    const [range] = await db
+      .select({ nextNumber: nfceNumberRanges.nextNumber })
+      .from(nfceNumberRanges)
+      .where(
+        and(
+          eq(nfceNumberRanges.tenantId, tenantId),
+          eq(nfceNumberRanges.deviceId, deviceId),
+        ),
+      );
+    assert.equal(range?.nextNumber, 3);
+  });
+
+  it('aceita venda sem saldo disponível e grava só a divergência', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload: salePayload({
+        localSaleId: 'venda-estoque-zerado',
+        number: 3,
+        quantity: 2,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as SyncResponse;
+    assert.equal(body.sales[0]?.status, 'accepted');
+    assert.deepEqual(body.sales[0]?.divergences, [
+      {
+        itemId,
+        quantityRequested: '2.0000',
+        quantityAvailable: '0.0000',
+        quantityShort: '2.0000',
+      },
+    ]);
+
+    const [balance] = await db
+      .select({ quantity: stockBalances.quantity })
+      .from(stockBalances)
+      .where(and(eq(stockBalances.tenantId, tenantId), eq(stockBalances.itemId, itemId)));
+    assert.equal(Number(balance?.quantity), 0);
+
+    const movements = await db
+      .select({ id: stockMovements.id })
+      .from(stockMovements)
+      .where(
+        and(
+          eq(stockMovements.tenantId, tenantId),
+          eq(stockMovements.nfceDocumentId, body.sales[0]!.documentId!),
+        ),
+      );
+    assert.equal(movements.length, 0);
+
+    const [divergence] = await db
+      .select({
+        quantityShort: nfceStockDivergences.quantityShort,
+      })
+      .from(nfceStockDivergences)
+      .where(
+        and(
+          eq(nfceStockDivergences.tenantId, tenantId),
+          eq(nfceStockDivergences.documentId, body.sales[0]!.documentId!),
+        ),
+      );
+    assert.equal(divergence?.quantityShort, '2.0000');
   });
 
   it('aceita suprimento e trata o replay como duplicado', async () => {

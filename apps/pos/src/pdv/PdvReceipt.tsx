@@ -5,11 +5,18 @@ import { formatMoney, formatQty } from "./format";
 type PdvReceiptProps = {
   lines: CartLine[];
   selectedKey: string | null;
+  discountCents?: number;
   onSelect: (key: string) => void;
 };
 
-export function PdvReceipt({ lines, selectedKey, onSelect }: PdvReceiptProps) {
+export function PdvReceipt({
+  lines,
+  selectedKey,
+  discountCents = 0,
+  onSelect,
+}: PdvReceiptProps) {
   const totals = cartTotals(lines);
+  const netCents = Math.max(0, totals.totalCents - discountCents);
 
   return (
     <div className="pdv-left">
@@ -53,10 +60,27 @@ export function PdvReceipt({ lines, selectedKey, onSelect }: PdvReceiptProps) {
           Itens: <b>{totals.count}</b> &nbsp; | &nbsp; Quantidade:{" "}
           <b>{formatQty(totals.units)}</b>
         </div>
-        <div className="pdv-total">
-          Total da venda
-          <strong>{formatMoney(totals.totalCents)}</strong>
-        </div>
+        {discountCents > 0 ? (
+          <>
+            <div className="pdv-total">
+              Subtotal
+              <strong>{formatMoney(totals.totalCents)}</strong>
+            </div>
+            <div className="pdv-total">
+              Desconto
+              <strong>-{formatMoney(discountCents)}</strong>
+            </div>
+            <div className="pdv-total">
+              Total líquido
+              <strong>{formatMoney(netCents)}</strong>
+            </div>
+          </>
+        ) : (
+          <div className="pdv-total">
+            Total da venda
+            <strong>{formatMoney(totals.totalCents)}</strong>
+          </div>
+        )}
       </div>
     </div>
   );

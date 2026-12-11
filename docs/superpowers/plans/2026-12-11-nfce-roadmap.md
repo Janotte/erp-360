@@ -21,4 +21,8 @@ O escopo v1 cobre vários subsistemas independentes. Cada plano abaixo deve entr
 | ✅ Feito (master) | `docs/superpowers/plans/2026-12-11-nfce-02-dominio-compartilhado.md` |
 | ✅ Feito (master) | `docs/superpowers/plans/2026-12-11-nfce-03-app-tauri-sqlite.md` |
 | ✅ Feito (master) | `docs/superpowers/plans/2026-12-11-nfce-04-ui-frente-caixa.md` |
-| ▶ Em andamento | `docs/superpowers/plans/2026-12-11-nfce-05-fechamento-e2e.md` |
+| ✅ Feito | `docs/superpowers/plans/2026-12-11-nfce-05-fechamento-e2e.md` |
+
+**Status v1:** planos **01–05** concluídos — NFC-e caixa completa no escopo v1 (fundação nuvem, domínio compartilhado, app Tauri/SQLite, UI frente de caixa, fechamento E2E).
+
+**Próximas fases:** integração SEFAZ (autorização, contingência real, etc.) fica **fora do v1**, conforme a spec.

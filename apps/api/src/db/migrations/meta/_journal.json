@@ -498,6 +498,13 @@
       "when": 1797013752461,
       "tag": "0070_nfce_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0071_nfce_stock_divergences",
+      "breakpoints": true
     }
   ]
 }

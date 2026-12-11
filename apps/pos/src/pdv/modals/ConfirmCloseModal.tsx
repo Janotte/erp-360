@@ -15,7 +15,6 @@ const METHOD_LABEL: Record<PdvCloseMethod, string> = {
   cash: "Dinheiro",
   pix: "PIX",
   card: "Cartão",
-  discount: "Desconto",
 };
 
 export function ConfirmCloseModal({
@@ -107,7 +106,7 @@ export function ConfirmCloseModal({
       </header>
       <p className="pdv-dialog__hint">
         Ação: <strong>{title}</strong>. Assina e enfileira a NFC-e no runtime
-        local (DANFE, estoque e desconto completo no plano 05).
+        local.
       </p>
       {error ? <p className="pdv-dialog__error">{error}</p> : null}
       <footer className="pdv-dialog__actions">
