@@ -1,0 +1,519 @@
+import { useEffect, useRef, useState } from "react";
+
+import { addCartLine, type CartLine } from "./cart";
+import {
+  catalogSearch,
+  getConfig,
+  health,
+  LocalApiError,
+  signAndQueueSale,
+  vaultStatus,
+  type CatalogSearchItem,
+} from "./localApi";
+import { formatMoney } from "./format";
+import { CloseCashModal } from "./modals/CloseCashModal";
+import { ConfirmCloseModal } from "./modals/ConfirmCloseModal";
+import { MenuModal, type MenuOption } from "./modals/MenuModal";
+import { PafInfoModal } from "./modals/PafInfoModal";
+import { PaymentMethodsModal } from "./modals/PaymentMethodsModal";
+import { SettingsModal } from "./modals/SettingsModal";
+import { SupplyModal } from "./modals/SupplyModal";
+import { WithdrawModal } from "./modals/WithdrawModal";
+import { PdvEntry } from "./PdvEntry";
+import { PdvFooter, type PdvFooterAction } from "./PdvFooter";
+import { PdvHeader } from "./PdvHeader";
+import { PdvProductPanel, type ProductPanelView } from "./PdvProductPanel";
+import { PdvReceipt } from "./PdvReceipt";
+import { buildSignAndQueueBody, digitsOnly } from "./saleClose";
+import { usePdvKeys, type PdvCloseMethod } from "./usePdvKeys";
+import "./pdv.css";
+
+const DEFAULT_MESSAGE = "Enter para adicionar • F5 para consultar preço";
+
+type ModalKind =
+  | null
+  | "paf"
+  | "menu"
+  | "supply"
+  | "withdraw"
+  | "closeCash"
+  | "paymentMethods"
+  | "settings"
+  | "confirmClose";
+
+function pickCatalogItem(
+  query: string,
+  results: CatalogSearchItem[],
+): CatalogSearchItem | null {
+  if (results.length === 0) {
+    return null;
+  }
+
+  const normalized = query.trim().toLowerCase();
+  const exact = results.find(
+    (item) =>
+      item.code.toLowerCase() === normalized ||
+      (item.barcode != null && item.barcode.toLowerCase() === normalized),
+  );
+
+  return exact ?? results[0] ?? null;
+}
+
+function toPanelView(item: CatalogSearchItem | CartLine): ProductPanelView {
+  if ("barcode" in item) {
+    return {
+      code: item.code,
+      barcode: item.barcode,
+      name: item.name,
+      unitPrice: item.unitPrice,
+    };
+  }
+
+  return {
+    code: item.code,
+    name: item.name,
+    unitPrice: item.unitPrice,
+  };
+}
+
+function closeMethodLabel(method: PdvCloseMethod): string {
+  switch (method) {
+    case "cash":
+      return "Dinheiro";
+    case "pix":
+      return "PIX";
+    case "card":
+      return "Cartão";
+    case "discount":
+      return "Desconto";
+    default:
+      return "Fecha cupom";
+  }
+}
+
+export function PdvApp() {
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [consulted, setConsulted] = useState<CatalogSearchItem | null>(null);
+  const [saleOpen, setSaleOpen] = useState(false);
+  const [quantity, setQuantity] = useState(1);
+  const [search, setSearch] = useState("");
+  const [message, setMessage] = useState(DEFAULT_MESSAGE);
+  const [messageError, setMessageError] = useState(false);
+
+  const [modal, setModal] = useState<ModalKind>(null);
+  const [closeMethod, setCloseMethod] = useState<PdvCloseMethod | null>(null);
+
+  const [runtimeHealth, setRuntimeHealth] = useState<
+    "checking" | "online" | "offline"
+  >("checking");
+  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [series, setSeries] = useState<number | null>(null);
+  const [storeLabel, setStoreLabel] = useState("Loja");
+  const [clock, setClock] = useState(() =>
+    new Date().toLocaleString("pt-BR"),
+  );
+
+  useEffect(() => {
+    const tick = window.setInterval(() => {
+      setClock(new Date().toLocaleString("pt-BR"));
+    }, 1_000);
+    return () => window.clearInterval(tick);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function refreshHealth() {
+      try {
+        await health();
+        if (!cancelled) {
+          setRuntimeHealth("online");
+        }
+      } catch {
+        if (!cancelled) {
+          setRuntimeHealth("offline");
+        }
+      }
+    }
+
+    void refreshHealth();
+    const timer = window.setInterval(() => void refreshHealth(), 3_000);
+
+    void getConfig()
+      .then((config) => {
+        if (cancelled) {
+          return;
+        }
+        setDeviceId(config.deviceId);
+        setSeries(config.series);
+        if (config.cloudBaseUrl) {
+          try {
+            const host = new URL(config.cloudBaseUrl).hostname;
+            setStoreLabel(host || "Loja");
+          } catch {
+            setStoreLabel("Loja");
+          }
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const selectedLine =
+    selectedKey != null
+      ? (lines.find((line) => line.key === selectedKey) ?? null)
+      : null;
+
+  const panelProduct: ProductPanelView | null = consulted
+    ? toPanelView(consulted)
+    : selectedLine
+      ? toPanelView(selectedLine)
+      : null;
+
+  function showMessage(text: string, isError = false) {
+    setMessage(text);
+    setMessageError(isError);
+  }
+
+  function focusSearch() {
+    window.requestAnimationFrame(() => {
+      searchRef.current?.focus();
+    });
+  }
+
+  function closeModal() {
+    setModal(null);
+    setCloseMethod(null);
+    focusSearch();
+  }
+
+  async function resolveSearchItem(): Promise<CatalogSearchItem | null> {
+    const query = search.trim();
+    if (!query) {
+      showMessage("Digite um código ou descrição para continuar.", true);
+      focusSearch();
+      return null;
+    }
+
+    try {
+      const results = await catalogSearch(query);
+      const item = pickCatalogItem(query, results);
+      if (!item) {
+        showMessage("Produto não encontrado.", true);
+        focusSearch();
+        return null;
+      }
+      return item;
+    } catch (error) {
+      showMessage(
+        error instanceof Error
+          ? error.message
+          : "Falha ao consultar o catálogo.",
+        true,
+      );
+      focusSearch();
+      return null;
+    }
+  }
+
+  async function handleSearchSubmit() {
+    if (!saleOpen) {
+      showMessage("Pressione F2 para abrir a NFC-e.", true);
+      return;
+    }
+
+    const item = await resolveSearchItem();
+    if (!item) {
+      return;
+    }
+
+    const qty = Number.isFinite(quantity) && quantity >= 0.001 ? quantity : 1;
+    const next = addCartLine(lines, {
+      itemId: item.itemId,
+      code: item.code,
+      name: item.name,
+      quantity: qty,
+      unitPrice: item.unitPrice,
+    });
+    const added = next[next.length - 1]!;
+    setLines(next);
+    setSelectedKey(added.key);
+    setConsulted(null);
+    setSearch("");
+    setQuantity(1);
+    showMessage("Item adicionado.");
+    focusSearch();
+  }
+
+  async function handlePriceLookup() {
+    const item = await resolveSearchItem();
+    if (!item) {
+      return;
+    }
+
+    setConsulted(item);
+    showMessage(
+      `Consulta: ${formatMoney(item.unitPrice)} — item não adicionado.`,
+    );
+    focusSearch();
+  }
+
+  function handleOpenSale() {
+    setSaleOpen(true);
+    setLines([]);
+    setSelectedKey(null);
+    setConsulted(null);
+    setSearch("");
+    setQuantity(1);
+    showMessage("NFC-e aberta. Informe os itens.");
+    focusSearch();
+  }
+
+  function handleCloseAttempt(method: PdvCloseMethod) {
+    if (lines.length === 0) {
+      showMessage("Carrinho vazio. Adicione itens antes de fechar.", true);
+      return;
+    }
+
+    if (method === "discount") {
+      showMessage("Desconto completo no plano 05", true);
+      return;
+    }
+
+    setCloseMethod(method);
+    setModal("confirmClose");
+    showMessage(`Confirmar fechamento (${closeMethodLabel(method)}).`);
+  }
+
+  async function handleConfirmClose() {
+    const method = closeMethod ?? "default";
+
+    if (lines.length === 0) {
+      showMessage("Carrinho vazio. Adicione itens antes de fechar.", true);
+      closeModal();
+      return;
+    }
+
+    if (method === "discount") {
+      showMessage("Desconto completo no plano 05", true);
+      closeModal();
+      return;
+    }
+
+    let status;
+    try {
+      status = await vaultStatus();
+    } catch (error) {
+      throw new Error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível consultar o certificado A1.",
+      );
+    }
+
+    if (!status.configured || !digitsOnly(status.taxId)) {
+      throw new Error("Importe o certificado A1 antes de fechar.");
+    }
+
+    const body = buildSignAndQueueBody({
+      lines,
+      method,
+      cnpj: status.taxId,
+    });
+
+    try {
+      const result = await signAndQueueSale(body);
+      setLines([]);
+      setSelectedKey(null);
+      setConsulted(null);
+      setSaleOpen(false);
+      setSearch("");
+      setQuantity(1);
+      showMessage(
+        `NFC-e enfileirada: série ${result.series} nº ${result.number}.`,
+      );
+      closeModal();
+    } catch (error) {
+      if (
+        error instanceof LocalApiError &&
+        error.status === 409 &&
+        error.code === "number_range_unavailable"
+      ) {
+        throw new Error(
+          "Faixa de numeração esgotada ou indisponível. Atualize a numeração no sync.",
+        );
+      }
+      if (
+        error instanceof Error &&
+        /certificate vault is not configured/i.test(error.message)
+      ) {
+        throw new Error("Importe o certificado A1 antes de fechar.");
+      }
+      throw error instanceof Error
+        ? error
+        : new Error("Falha ao assinar e enfileirar a venda.");
+    }
+  }
+
+  function handleMenuSelect(option: MenuOption) {
+    switch (option) {
+      case "supply":
+        setModal("supply");
+        return;
+      case "withdraw":
+        setModal("withdraw");
+        return;
+      case "closeCash":
+        setModal("closeCash");
+        return;
+      case "paymentMethods":
+        setModal("paymentMethods");
+        return;
+      case "settings":
+        setModal("settings");
+        return;
+      default:
+        return;
+    }
+  }
+
+  function handleAction(key: PdvFooterAction) {
+    if (key === "F11" || key === "F12") {
+      return;
+    }
+
+    if (!saleOpen) {
+      switch (key) {
+        case "F2":
+          handleOpenSale();
+          return;
+        case "F5":
+          void handlePriceLookup();
+          return;
+        case "F9":
+          setModal("paf");
+          return;
+        case "F10":
+          setModal("menu");
+          return;
+        default:
+          return;
+      }
+    }
+
+    switch (key) {
+      case "F3":
+        handleCloseAttempt("default");
+        return;
+      case "F5":
+        void handlePriceLookup();
+        return;
+      case "F6":
+        handleCloseAttempt("pix");
+        return;
+      case "F7":
+        handleCloseAttempt("cash");
+        return;
+      case "F8":
+        handleCloseAttempt("discount");
+        return;
+      case "F9":
+        handleCloseAttempt("card");
+        return;
+      case "F10":
+        setModal("menu");
+        return;
+      default:
+        return;
+    }
+  }
+
+  usePdvKeys({
+    modalOpen: modal != null,
+    saleOpen,
+    onOpenSale: handleOpenSale,
+    onPriceLookup: () => {
+      void handlePriceLookup();
+    },
+    onPaf: () => setModal("paf"),
+    onMenu: () => setModal("menu"),
+    onCloseAttempt: handleCloseAttempt,
+  });
+
+  return (
+    <div className="pdv-app">
+      <PdvHeader
+        storeLabel={storeLabel}
+        health={runtimeHealth}
+        deviceId={deviceId}
+        series={series}
+        clock={clock}
+      />
+      <main className="pdv-main">
+        <PdvEntry
+          quantity={quantity}
+          search={search}
+          message={message}
+          messageError={messageError}
+          searchRef={searchRef}
+          onQuantityChange={setQuantity}
+          onSearchChange={setSearch}
+          onSearchSubmit={() => void handleSearchSubmit()}
+        />
+        <section className="pdv-body">
+          <PdvReceipt
+            lines={lines}
+            selectedKey={selectedKey}
+            onSelect={(key) => {
+              setSelectedKey(key);
+              setConsulted(null);
+            }}
+          />
+          <PdvProductPanel product={panelProduct} />
+        </section>
+      </main>
+      <PdvFooter saleOpen={saleOpen} onAction={handleAction} />
+
+      <PafInfoModal open={modal === "paf"} onClose={closeModal} />
+      <MenuModal
+        open={modal === "menu"}
+        onClose={closeModal}
+        onSelect={handleMenuSelect}
+      />
+      <SupplyModal
+        open={modal === "supply"}
+        onClose={closeModal}
+        onSuccess={(text) => showMessage(text)}
+      />
+      <WithdrawModal
+        open={modal === "withdraw"}
+        onClose={closeModal}
+        onSuccess={(text) => showMessage(text)}
+      />
+      <CloseCashModal
+        open={modal === "closeCash"}
+        onClose={closeModal}
+        onMessage={showMessage}
+      />
+      <PaymentMethodsModal
+        open={modal === "paymentMethods"}
+        onClose={closeModal}
+        onSaved={(text) => showMessage(text)}
+      />
+      <SettingsModal open={modal === "settings"} onClose={closeModal} />
+      <ConfirmCloseModal
+        open={modal === "confirmClose"}
+        method={closeMethod}
+        onClose={closeModal}
+        onConfirm={handleConfirmClose}
+      />
+    </div>
+  );
+}
