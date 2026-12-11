@@ -59,6 +59,7 @@ export const nfceNumberRanges = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [
+    unique('nfce_number_ranges_id_tenant_id_unique').on(table.id, table.tenantId),
     foreignKey({
       name: 'nfce_number_ranges_device_tenant_fk',
       columns: [table.deviceId, table.tenantId],
@@ -131,6 +132,7 @@ export const nfceDocumentItems = pgTable(
     totalAmount: integer('total_amount').notNull(),
   },
   (table) => [
+    unique('nfce_document_items_id_tenant_id_unique').on(table.id, table.tenantId),
     unique('nfce_document_items_tenant_document_line_unique').on(
       table.tenantId,
       table.documentId,
@@ -160,6 +162,7 @@ export const nfceDocumentPayments = pgTable(
     amount: integer('amount').notNull(),
   },
   (table) => [
+    unique('nfce_document_payments_id_tenant_id_unique').on(table.id, table.tenantId),
     foreignKey({
       name: 'nfce_document_payments_document_tenant_fk',
       columns: [table.documentId, table.tenantId],
@@ -187,6 +190,7 @@ export const nfceCashMovements = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [
+    unique('nfce_cash_movements_id_tenant_id_unique').on(table.id, table.tenantId),
     unique('nfce_cash_movements_tenant_device_local_unique').on(
       table.tenantId,
       table.deviceId,
