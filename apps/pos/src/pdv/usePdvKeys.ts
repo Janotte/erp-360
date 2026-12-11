@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 export type PdvCloseMethod = "default" | "cash" | "pix" | "card" | "discount";
 
 export type UsePdvKeysOptions = {
-  /** Quando true, F-keys no document são ignoradas (modais tratam ESC/F3). */
+  /** Quando true, não despacha ações PDV; preventDefault das F-keys continua. */
   modalOpen: boolean;
   saleOpen: boolean;
   onOpenSale: () => void;
@@ -27,8 +27,8 @@ const F_KEYS = new Set([
 ]);
 
 /**
- * Captura F2–F12 no document. Com modal aberto, não despacha ações
- * (exceto o que cada modal trata internamente).
+ * Captura F2–F12 no document. Com modal aberto, ainda faz preventDefault
+ * (evita reload etc.), mas não despacha ações PDV — modais usam listeners próprios.
  */
 export function usePdvKeys(options: UsePdvKeysOptions): void {
   const optionsRef = useRef(options);
@@ -40,12 +40,14 @@ export function usePdvKeys(options: UsePdvKeysOptions): void {
         return;
       }
 
+      // Always block browser defaults (e.g. F5 reload) for PDV F-keys.
+      event.preventDefault();
+
       const current = optionsRef.current;
       if (current.modalOpen) {
+        // Modal-internal handlers (e.g. F3 confirm) use their own listeners.
         return;
       }
-
-      event.preventDefault();
 
       if (event.key === "F11" || event.key === "F12") {
         return;
