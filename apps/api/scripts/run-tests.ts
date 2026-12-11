@@ -43,6 +43,7 @@ const child = spawn(
     'test/nfce-devices-ranges.integration.test.ts',
     'test/nfce-sale.test.ts',
     'test/nfce-access-key.test.ts',
+    'test/nfce-xml.test.ts',
     'test/nfse-settings.test.ts',
     'test/nfse-settings.integration.test.ts',
     'test/inbound-post.integration.test.ts',
