@@ -79,18 +79,29 @@ A **Frente de Caixa** opera por teclado (F-keys), com layout de cupom, menus fis
 
 ## UI — Frente de Caixa
 
-Três faixas; atalhos por teclas de função.
+Referência visual: [`docs/superpowers/mocks/2026-12-11-pdv-frente-caixa.html`](../mocks/2026-12-11-pdv-frente-caixa.html) (protótipo HTML). A UI do app Tauri segue esse layout e comportamento de teclado.
 
-### Topo
+### Estrutura (como no mock)
 
-- Busca de item por **nome, código, código de barras ou SKU** (catálogo).
-- Campo **quantidade**.
-- Exibição do **valor unitário** do item em foco.
+```
+┌ header: Frente de Caixa · loja · status · caixa · operador · relógio ┐
+├ quantidade (− / +) │ busca (código, descrição, EAN/GTIN/SKU)          │
+├────────────────────┴──────────────────────────────────────────────────┤
+│  cupom (tabela # · código · descrição · qtde · vl unit · vl total)   │
+│  resumo: itens | quantidade                          TOTAL grande     │
+│                                              │ foto + código + nome   │
+│                                              │ + preço unitário       │
+├──────────────────────────────────────────────────────────────────────┤
+│  footer F-keys (botões grandes; F11/F12 reservados/desabilitados)    │
+└──────────────────────────────────────────────────────────────────────┘
+```
 
-### Corpo
-
-- Lista no formato de **cupom** (itens da venda aberta).
-- Reserva de área para **imagem do produto** (vazia na v1).
+- **Header** escuro: título, loja, indicador online/offline, caixa, operador, horário.
+- **Entrada:** quantidade com (−)/(+) e busca com autofocus; Enter adiciona; F5 consulta sem adicionar.
+- **Corpo em duas colunas:** esquerda = cupom + totais; direita = painel do produto (foto reservada na v1 + detalhes + preço unitário em destaque).
+- **Rodapé:** grade de F-keys; primeira ação (F2 idle / F3 em venda) em destaque verde; F11/F12 visíveis e desabilitados (“Reservado”).
+- Seleção de linha no cupom atualiza o painel do produto.
+- Cores/tipografia do mock (fundo `#eef2f7`, header/footer `#142238`, total verde, preço azul) são a base visual do PDV — não o chrome padrão do ERP web.
 
 ### Rodapé (F-keys)
 
