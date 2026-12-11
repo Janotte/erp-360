@@ -491,6 +491,13 @@
       "when": 1796932920000,
       "tag": "0069_stock_adjustments",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1797013752461,
+      "tag": "0070_nfce_foundation",
+      "breakpoints": true
     }
   ]
 }

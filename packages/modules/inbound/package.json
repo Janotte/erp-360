@@ -12,6 +12,7 @@
     "@erp-360/mod-catalog": "workspace:*",
     "@erp-360/mod-core": "workspace:*",
     "@erp-360/mod-financial": "workspace:*",
+    "@erp-360/mod-nfce": "workspace:*",
     "@erp-360/mod-persons": "workspace:*",
     "drizzle-orm": "^0.45.2"
   },

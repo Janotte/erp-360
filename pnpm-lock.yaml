@@ -554,6 +554,9 @@ importers:
       '@erp-360/mod-financial':
         specifier: workspace:*
         version: link:../financial
+      '@erp-360/mod-nfce':
+        specifier: workspace:*
+        version: link:../nfce
       '@erp-360/mod-persons':
         specifier: workspace:*
         version: link:../persons

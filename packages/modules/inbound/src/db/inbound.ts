@@ -1,6 +1,7 @@
 import { catalogItems } from '@erp-360/mod-catalog';
 import { tenantColumns } from '@erp-360/mod-core';
 import { companyCards, payables, planAccounts } from '@erp-360/mod-financial';
+import { nfceDocumentItems, nfceDocuments } from '@erp-360/mod-nfce';
 import { persons } from '@erp-360/mod-persons';
 import { sql } from 'drizzle-orm';
 import {
@@ -83,6 +84,7 @@ export const stockDirectionEnum = pgEnum('stock_direction', ['in', 'out']);
 export const stockMovementSourceEnum = pgEnum('stock_movement_source', [
   'inbound',
   'adjustment',
+  'nfce',
 ]);
 
 export const operationNatures = pgTable(
@@ -467,6 +469,8 @@ export const stockMovements = pgTable(
     lineId: uuid('line_id'),
     adjustmentId: uuid('adjustment_id'),
     adjustmentLineId: uuid('adjustment_line_id'),
+    nfceDocumentId: uuid('nfce_document_id'),
+    nfceDocumentItemId: uuid('nfce_document_item_id'),
     direction: stockDirectionEnum('direction').notNull(),
     quantity: numeric('quantity', { precision: 18, scale: 4 }).notNull(),
     unitCost: numeric('unit_cost', { precision: 15, scale: 4 }).notNull(),
@@ -499,6 +503,16 @@ export const stockMovements = pgTable(
       columns: [table.adjustmentLineId, table.tenantId],
       foreignColumns: [stockAdjustmentLines.id, stockAdjustmentLines.tenantId],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'stock_movements_nfce_document_tenant_fk',
+      columns: [table.nfceDocumentId, table.tenantId],
+      foreignColumns: [nfceDocuments.id, nfceDocuments.tenantId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'stock_movements_nfce_document_item_tenant_fk',
+      columns: [table.nfceDocumentItemId, table.tenantId],
+      foreignColumns: [nfceDocumentItems.id, nfceDocumentItems.tenantId],
+    }).onDelete('restrict'),
     index('stock_movements_document_idx').on(table.tenantId, table.documentId),
     check('stock_movements_quantity_positive', sql`${table.quantity} > 0`),
     check(
@@ -509,12 +523,24 @@ export const stockMovements = pgTable(
         and ${table.lineId} is not null
         and ${table.adjustmentId} is null
         and ${table.adjustmentLineId} is null
+        and ${table.nfceDocumentId} is null
+        and ${table.nfceDocumentItemId} is null
       ) or (
         ${table.source} = 'adjustment'
         and ${table.adjustmentId} is not null
         and ${table.adjustmentLineId} is not null
         and ${table.documentId} is null
         and ${table.lineId} is null
+        and ${table.nfceDocumentId} is null
+        and ${table.nfceDocumentItemId} is null
+      ) or (
+        ${table.source} = 'nfce'
+        and ${table.nfceDocumentId} is not null
+        and ${table.nfceDocumentItemId} is not null
+        and ${table.documentId} is null
+        and ${table.lineId} is null
+        and ${table.adjustmentId} is null
+        and ${table.adjustmentLineId} is null
       )`,
     ),
   ],
