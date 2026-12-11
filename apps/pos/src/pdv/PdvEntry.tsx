@@ -29,20 +29,20 @@ export function PdvEntry({
           <button
             type="button"
             aria-label="Diminuir"
-            onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
+            onClick={() => onQuantityChange(Math.max(0.001, quantity - 1))}
           >
             −
           </button>
           <input
             id="pdv-qty"
             type="number"
-            min={1}
+            min={0.001}
             step={0.001}
             value={quantity}
             onChange={(event) => {
               const next = Number(event.target.value);
-              if (!Number.isFinite(next) || next < 1) {
-                onQuantityChange(1);
+              if (!Number.isFinite(next) || next < 0.001) {
+                onQuantityChange(0.001);
                 return;
               }
               onQuantityChange(next);

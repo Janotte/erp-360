@@ -187,12 +187,17 @@ export function PdvApp() {
   }
 
   async function handleSearchSubmit() {
+    if (!saleOpen) {
+      showMessage("Pressione F2 para abrir a NFC-e.", true);
+      return;
+    }
+
     const item = await resolveSearchItem();
     if (!item) {
       return;
     }
 
-    const qty = Number.isFinite(quantity) && quantity >= 1 ? quantity : 1;
+    const qty = Number.isFinite(quantity) && quantity >= 0.001 ? quantity : 1;
     const next = addCartLine(lines, {
       itemId: item.itemId,
       code: item.code,
