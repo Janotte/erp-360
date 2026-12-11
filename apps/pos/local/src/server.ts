@@ -1,5 +1,5 @@
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
 
@@ -92,6 +92,15 @@ export async function startLocalServer(
 
 const entryPoint = process.argv[1];
 if (entryPoint && pathToFileURL(entryPoint).href === import.meta.url) {
+  const envFile = join(dirname(fileURLToPath(import.meta.url)), '../.env');
+  try {
+    process.loadEnvFile(envFile);
+  } catch (error) {
+    const code =
+      error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+    if (code !== 'ENOENT') throw error;
+  }
+
   startLocalServer().catch((error: unknown) => {
     console.error(error);
     process.exitCode = 1;

@@ -40,7 +40,7 @@ export const nfceDeviceRoutes: FastifyPluginAsyncZod = async (fastify) => {
     } catch (error) {
       if (uniqueViolation(error)) {
         return reply.status(409).send({
-          message: 'Já existe um dispositivo com este código ou série.',
+          message: 'Já existe um caixa com este código ou série.',
         });
       }
       throw error;
