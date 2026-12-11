@@ -21,6 +21,14 @@ export type HealthStatus = {
   cloud: "unknown" | string;
 };
 
+export type DeviceConfig = {
+  cloudBaseUrl: string;
+  deviceId: string;
+  accessToken: string;
+  series: number;
+  updatedAt: string;
+};
+
 export type CashMovementType = "supply" | "withdraw";
 
 export type CashMovementResponse = {
@@ -78,6 +86,10 @@ export function getLocalBaseUrl(): string {
 
 export async function health(): Promise<HealthStatus> {
   return localRequest<HealthStatus>("/health");
+}
+
+export async function getConfig(): Promise<DeviceConfig> {
+  return localRequest<DeviceConfig>("/config");
 }
 
 export async function syncStatus(): Promise<SyncStatus> {

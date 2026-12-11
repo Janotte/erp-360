@@ -25,7 +25,7 @@ async function localRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-function App() {
+export function SettingsPanel() {
   const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
   const [config, setConfig] = useState<ConfigForm>({
     cloudBaseUrl: "",
@@ -281,5 +281,3 @@ function App() {
     </main>
   );
 }
-
-export default App;

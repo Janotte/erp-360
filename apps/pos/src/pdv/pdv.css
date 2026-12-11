@@ -1,0 +1,354 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font: 16px system-ui, sans-serif;
+  color: #172338;
+  background: #eef2f7;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.pdv-app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.pdv-header {
+  background: #142238;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+}
+
+.pdv-header h1 {
+  font-size: 23px;
+  margin: 0;
+}
+
+.pdv-header small {
+  color: #cbd5e1;
+}
+
+.pdv-status {
+  color: #4ade80;
+}
+
+.pdv-status--offline {
+  color: #f87171;
+}
+
+.pdv-status--checking {
+  color: #fbbf24;
+}
+
+.pdv-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  flex: 1;
+  min-height: 0;
+}
+
+.pdv-entry {
+  display: flex;
+  gap: 24px;
+}
+
+.pdv-entry label {
+  display: block;
+  font-weight: 650;
+  margin-bottom: 7px;
+}
+
+.pdv-qty {
+  display: flex;
+  gap: 6px;
+}
+
+.pdv-qty button {
+  width: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: #dce4ef;
+  font-size: 24px;
+}
+
+.pdv-qty input {
+  width: 100px;
+  text-align: center;
+}
+
+.pdv-search {
+  flex: 1;
+}
+
+.pdv-entry input {
+  height: 52px;
+  border: 1px solid #b5c2d4;
+  border-radius: 8px;
+  padding: 10px;
+  background: white;
+  font-size: 20px;
+  min-width: 0;
+}
+
+.pdv-entry input:focus {
+  outline: 3px solid #93b9ff;
+  border-color: #2563eb;
+}
+
+.pdv-search input {
+  width: 100%;
+}
+
+.pdv-message {
+  font-size: 13px;
+  min-height: 18px;
+  color: #475569;
+  margin-top: 5px;
+}
+
+.pdv-message--error {
+  color: #b91c1c;
+}
+
+.pdv-body {
+  display: grid;
+  grid-template-columns: 1.65fr 1fr;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+
+.pdv-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.pdv-receipt,
+.pdv-product,
+.pdv-summary {
+  background: white;
+  border: 1px solid #dce3ed;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.pdv-receipt {
+  flex: 1;
+  overflow: auto;
+  border-bottom: 4px dashed #dce3ed;
+}
+
+.pdv-receipt table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdv-receipt th,
+.pdv-receipt td {
+  padding: 13px 10px;
+  text-align: left;
+  border-bottom: 1px solid #e7ecf3;
+}
+
+.pdv-receipt th {
+  background: #e7edf5;
+  position: sticky;
+  top: 0;
+  font-size: 13px;
+}
+
+.pdv-receipt td.num,
+.pdv-receipt th.num {
+  text-align: right;
+}
+
+.pdv-receipt tr.selected {
+  background: #dbeafe;
+}
+
+.pdv-receipt tbody tr {
+  cursor: pointer;
+}
+
+.pdv-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px;
+  gap: 12px;
+}
+
+.pdv-total {
+  text-align: right;
+}
+
+.pdv-total strong {
+  display: block;
+  font-size: clamp(28px, 3.5vw, 54px);
+  color: #15803d;
+  letter-spacing: -2px;
+}
+
+.pdv-product {
+  display: flex;
+  flex-direction: column;
+}
+
+.pdv-photo {
+  flex: 1;
+  min-height: 100px;
+  display: grid;
+  place-items: center;
+  background: #f8fafc;
+  padding: 24px;
+}
+
+.pdv-photo svg {
+  width: 80%;
+  height: 100%;
+  max-height: 280px;
+}
+
+.pdv-details {
+  padding: 20px;
+  background: #eaf0f8;
+}
+
+.pdv-details h2 {
+  font-size: clamp(18px, 2vw, 28px);
+  margin: 10px 0;
+}
+
+.pdv-details small {
+  color: #8494aa;
+}
+
+.pdv-price {
+  font-size: clamp(30px, 4vw, 58px);
+  font-weight: 750;
+  color: #1d4ed8;
+}
+
+.pdv-footer {
+  background: #142238;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px;
+}
+
+.pdv-footer button {
+  border: 1px solid #45658d;
+  background: #204b83;
+  color: white;
+  border-radius: 10px;
+  min-height: 76px;
+  padding: 8px;
+  font-weight: 650;
+}
+
+.pdv-footer button:first-child {
+  background: #16803d;
+  border-color: #22c55e;
+}
+
+.pdv-footer kbd {
+  display: block;
+  margin: auto auto 5px;
+  background: #fff;
+  color: #142238;
+  border-radius: 5px;
+  width: max-content;
+  padding: 2px 9px;
+}
+
+.pdv-footer small {
+  color: #8494aa;
+}
+
+.pdv-dialog {
+  border: 0;
+  border-radius: 14px;
+  padding: 28px;
+  max-width: 90vw;
+  box-shadow: 0 20px 80px #0004;
+}
+
+.pdv-dialog::backdrop {
+  background: #14223888;
+}
+
+.pdv-dialog button {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 7px;
+  background: #204b83;
+  color: white;
+}
+
+@media (max-width: 800px) {
+  .pdv-app {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .pdv-body {
+    grid-template-columns: 1fr;
+  }
+
+  .pdv-receipt {
+    min-height: 250px;
+  }
+
+  .pdv-entry {
+    gap: 10px;
+  }
+
+  .pdv-footer {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .pdv-header {
+    flex-wrap: wrap;
+  }
+
+  .pdv-photo {
+    height: 180px;
+  }
+
+  .pdv-receipt th,
+  .pdv-receipt td {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+}
