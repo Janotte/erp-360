@@ -1,0 +1,425 @@
+import '../../types/fastify.ts';
+
+import { catalogItems } from '@erp-360/mod-catalog';
+import { paymentMethods } from '@erp-360/mod-financial';
+import { stockBalances, stockMovements } from '@erp-360/mod-inbound';
+import {
+  nfceCashMovements,
+  nfceDevices,
+  nfceDocumentItems,
+  nfceDocumentPayments,
+  nfceDocuments,
+} from '@erp-360/mod-nfce';
+import { round4 } from '@erp-360/shared';
+import { and, eq, inArray } from 'drizzle-orm';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+
+import { db } from '../../db/index.ts';
+import { findPgError, uniqueViolation } from '../../lib/postgres-errors.ts';
+
+const saleSchema = z.object({
+  localSaleId: z.string().min(1).max(64),
+  series: z.string(),
+  number: z.number().int().positive(),
+  occurredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  signedXml: z.string().min(1),
+  discountAmount: z.number().int().nonnegative().default(0),
+  items: z
+    .array(
+      z.object({
+        lineNumber: z.number().int().positive(),
+        itemId: z.string().uuid(),
+        code: z.string(),
+        description: z.string(),
+        quantity: z.number().positive(),
+        unitPrice: z.number().int().nonnegative(),
+        totalAmount: z.number().int().nonnegative(),
+      }),
+    )
+    .min(1),
+  payments: z
+    .array(
+      z.object({
+        paymentMethodId: z.string().uuid().optional(),
+        meansCode: z.string().regex(/^[0-9]{2}$/),
+        amount: z.number().int().positive(),
+      }),
+    )
+    .min(1),
+});
+
+const cashMovementSchema = z.object({
+  localMovementId: z.string().min(1).max(64),
+  type: z.enum(['supply', 'withdraw']),
+  amount: z.number().int().positive(),
+  occurredAt: z.string().datetime(),
+});
+
+const syncBody = z.object({
+  deviceId: z.string().uuid(),
+  sales: z.array(saleSchema).default([]),
+  cashMovements: z.array(cashMovementSchema).default([]),
+});
+
+type SaleResult = {
+  localSaleId: string;
+  status: 'accepted' | 'duplicate' | 'rejected';
+  reason?: string;
+  documentId?: string;
+};
+
+type CashMovementResult = {
+  localMovementId: string;
+  status: 'accepted' | 'duplicate' | 'rejected';
+  reason?: string;
+};
+
+class SyncRejection extends Error {}
+
+function databaseRejectionReason(error: unknown): string | null {
+  const violation = uniqueViolation(error);
+  if (violation) {
+    const name = violation.constraint ?? '';
+    if (name.includes('nfce_documents_tenant_series_number_unique')) {
+      return 'A série e o número da NFC-e já foram utilizados.';
+    }
+    return 'A venda contém dados duplicados.';
+  }
+  if (findPgError(error, '23503')) {
+    return 'A venda referencia um cadastro inexistente.';
+  }
+  if (
+    findPgError(error, '22001') ||
+    findPgError(error, '22003') ||
+    findPgError(error, '22008')
+  ) {
+    return 'A venda contém valores fora do formato permitido.';
+  }
+  return null;
+}
+
+export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
+  fastify.addHook('preHandler', fastify.autenticarETenant);
+
+  fastify.post('/sync', { schema: { body: syncBody } }, async (request) => {
+    const { tenantId } = request.user;
+    const { deviceId } = request.body;
+    const [device] = await db
+      .select({ id: nfceDevices.id })
+      .from(nfceDevices)
+      .where(
+        and(
+          eq(nfceDevices.id, deviceId),
+          eq(nfceDevices.tenantId, tenantId),
+          eq(nfceDevices.isActive, true),
+        ),
+      )
+      .limit(1);
+    if (!device) {
+      const error = new Error('Dispositivo não encontrado ou inativo.') as Error & {
+        status: number;
+      };
+      error.status = 404;
+      throw error;
+    }
+
+    const sales: SaleResult[] = [];
+    for (const sale of request.body.sales) {
+      try {
+        const result = await db.transaction(async (tx) => {
+          const [existing] = await tx
+            .select({ id: nfceDocuments.id })
+            .from(nfceDocuments)
+            .where(
+              and(
+                eq(nfceDocuments.tenantId, tenantId),
+                eq(nfceDocuments.deviceId, deviceId),
+                eq(nfceDocuments.localSaleId, sale.localSaleId),
+              ),
+            )
+            .limit(1);
+          if (existing) {
+            return { status: 'duplicate' as const, documentId: existing.id };
+          }
+
+          const totalAmount = sale.items.reduce(
+            (total, item) => total + item.totalAmount,
+            0,
+          );
+          const [document] = await tx
+            .insert(nfceDocuments)
+            .values({
+              tenantId,
+              deviceId,
+              localSaleId: sale.localSaleId,
+              series: sale.series,
+              number: sale.number,
+              status: 'accepted',
+              occurredOn: sale.occurredOn,
+              signedXml: sale.signedXml,
+              totalAmount,
+              discountAmount: sale.discountAmount,
+            })
+            .onConflictDoNothing({
+              target: [
+                nfceDocuments.tenantId,
+                nfceDocuments.deviceId,
+                nfceDocuments.localSaleId,
+              ],
+            })
+            .returning({ id: nfceDocuments.id });
+          if (!document) {
+            const [duplicate] = await tx
+              .select({ id: nfceDocuments.id })
+              .from(nfceDocuments)
+              .where(
+                and(
+                  eq(nfceDocuments.tenantId, tenantId),
+                  eq(nfceDocuments.deviceId, deviceId),
+                  eq(nfceDocuments.localSaleId, sale.localSaleId),
+                ),
+              )
+              .limit(1);
+            if (duplicate) {
+              return { status: 'duplicate' as const, documentId: duplicate.id };
+            }
+            throw new SyncRejection('Não foi possível registrar a venda.');
+          }
+
+          const paymentMethodIds = [
+            ...new Set(
+              sale.payments.flatMap((payment) =>
+                payment.paymentMethodId ? [payment.paymentMethodId] : [],
+              ),
+            ),
+          ];
+          if (paymentMethodIds.length > 0) {
+            const methods = await tx
+              .select({ id: paymentMethods.id })
+              .from(paymentMethods)
+              .where(
+                and(
+                  eq(paymentMethods.tenantId, tenantId),
+                  inArray(paymentMethods.id, paymentMethodIds),
+                ),
+              );
+            if (methods.length !== paymentMethodIds.length) {
+              throw new SyncRejection('Forma de pagamento não encontrada.');
+            }
+          }
+
+          const quantities = new Map<string, number>();
+          for (const item of sale.items) {
+            const quantity = round4(item.quantity);
+            if (quantity <= 0) {
+              throw new SyncRejection(
+                `A quantidade do item ${item.code || item.itemId} é inválida.`,
+              );
+            }
+            quantities.set(
+              item.itemId,
+              round4((quantities.get(item.itemId) ?? 0) + quantity),
+            );
+          }
+
+          const stock = new Map<string, { quantityAfter: number; averageCost: number }>();
+          for (const itemId of [...quantities.keys()].sort()) {
+            const reference = sale.items.find((item) => item.itemId === itemId);
+            const [item] = await tx
+              .select({
+                id: catalogItems.id,
+                tracksStock: catalogItems.tracksStock,
+              })
+              .from(catalogItems)
+              .where(
+                and(eq(catalogItems.id, itemId), eq(catalogItems.tenantId, tenantId)),
+              )
+              .for('update');
+            if (!item) {
+              throw new SyncRejection(
+                `O item ${reference?.code || itemId} não foi encontrado.`,
+              );
+            }
+            if (!item.tracksStock) continue;
+
+            await tx
+              .insert(stockBalances)
+              .values({
+                tenantId,
+                itemId,
+                quantity: '0.0000',
+                averageCost: '0.0000',
+              })
+              .onConflictDoNothing();
+            const [balance] = await tx
+              .select({
+                quantity: stockBalances.quantity,
+                averageCost: stockBalances.averageCost,
+              })
+              .from(stockBalances)
+              .where(
+                and(
+                  eq(stockBalances.tenantId, tenantId),
+                  eq(stockBalances.itemId, itemId),
+                ),
+              )
+              .for('update');
+            if (!balance) {
+              throw new SyncRejection('Não foi possível ler o saldo do item.');
+            }
+
+            const quantity = round4(Number(balance.quantity));
+            const requested = quantities.get(itemId) ?? 0;
+            if (quantity < requested) {
+              throw new SyncRejection(
+                `Estoque insuficiente para o item ${reference?.code || itemId}.`,
+              );
+            }
+            stock.set(itemId, {
+              quantityAfter: round4(quantity - requested),
+              averageCost: round4(Number(balance.averageCost)),
+            });
+          }
+
+          const savedItems = await tx
+            .insert(nfceDocumentItems)
+            .values(
+              sale.items.map((item) => ({
+                tenantId,
+                documentId: document.id,
+                lineNumber: item.lineNumber,
+                itemId: item.itemId,
+                code: item.code,
+                description: item.description,
+                quantity: round4(item.quantity).toFixed(4),
+                unitPrice: item.unitPrice,
+                totalAmount: item.totalAmount,
+              })),
+            )
+            .returning({
+              id: nfceDocumentItems.id,
+              itemId: nfceDocumentItems.itemId,
+              quantity: nfceDocumentItems.quantity,
+            });
+
+          await tx.insert(nfceDocumentPayments).values(
+            sale.payments.map((payment) => ({
+              tenantId,
+              documentId: document.id,
+              paymentMethodId: payment.paymentMethodId ?? null,
+              meansCode: payment.meansCode,
+              amount: payment.amount,
+            })),
+          );
+
+          for (const [itemId, balance] of stock) {
+            await tx
+              .update(stockBalances)
+              .set({
+                quantity: balance.quantityAfter.toFixed(4),
+                averageCost:
+                  balance.quantityAfter === 0 ? '0.0000' : balance.averageCost.toFixed(4),
+              })
+              .where(
+                and(
+                  eq(stockBalances.tenantId, tenantId),
+                  eq(stockBalances.itemId, itemId),
+                ),
+              );
+          }
+
+          const movements = savedItems.flatMap((item) => {
+            const balance = stock.get(item.itemId);
+            if (!balance) return [];
+            return [
+              {
+                tenantId,
+                itemId: item.itemId,
+                source: 'nfce' as const,
+                nfceDocumentId: document.id,
+                nfceDocumentItemId: item.id,
+                direction: 'out' as const,
+                quantity: item.quantity,
+                unitCost: balance.averageCost.toFixed(4),
+                occurredOn: sale.occurredOn,
+              },
+            ];
+          });
+          if (movements.length > 0) {
+            await tx.insert(stockMovements).values(movements);
+          }
+
+          return { status: 'accepted' as const, documentId: document.id };
+        });
+
+        sales.push({
+          localSaleId: sale.localSaleId,
+          status: result.status,
+          documentId: result.documentId,
+        });
+      } catch (error) {
+        if (error instanceof SyncRejection) {
+          sales.push({
+            localSaleId: sale.localSaleId,
+            status: 'rejected',
+            reason: error.message,
+          });
+          continue;
+        }
+
+        const reason = databaseRejectionReason(error);
+        if (reason) {
+          sales.push({
+            localSaleId: sale.localSaleId,
+            status: 'rejected',
+            reason,
+          });
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    const cashMovements: CashMovementResult[] = [];
+    for (const movement of request.body.cashMovements) {
+      try {
+        const [saved] = await db
+          .insert(nfceCashMovements)
+          .values({
+            tenantId,
+            deviceId,
+            localMovementId: movement.localMovementId,
+            type: movement.type,
+            amount: movement.amount,
+            occurredAt: new Date(movement.occurredAt),
+          })
+          .onConflictDoNothing({
+            target: [
+              nfceCashMovements.tenantId,
+              nfceCashMovements.deviceId,
+              nfceCashMovements.localMovementId,
+            ],
+          })
+          .returning({ id: nfceCashMovements.id });
+        cashMovements.push({
+          localMovementId: movement.localMovementId,
+          status: saved ? 'accepted' : 'duplicate',
+        });
+      } catch (error) {
+        const reason =
+          findPgError(error, '22008') || findPgError(error, '22001')
+            ? 'Os dados do movimento de caixa são inválidos.'
+            : null;
+        if (!reason) throw error;
+        cashMovements.push({
+          localMovementId: movement.localMovementId,
+          status: 'rejected',
+          reason,
+        });
+      }
+    }
+
+    return { sales, cashMovements };
+  });
+};
