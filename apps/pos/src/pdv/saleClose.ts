@@ -54,10 +54,16 @@ export function buildSignAndQueueBody(input: {
   lines: CartLine[];
   method: PdvCloseMethod;
   cnpj: string;
+  discountAmount?: number;
   localSaleId?: string;
   occurredOn?: string;
 }): SignAndQueueSaleBody {
   const { totalCents } = cartTotals(input.lines);
+  const discountAmount = Math.min(
+    Math.max(0, input.discountAmount ?? 0),
+    totalCents,
+  );
+  const paymentAmount = totalCents - discountAmount;
   const cnpj = digitsOnly(input.cnpj);
   const meansCode = meansCodeForCloseMethod(input.method);
 
@@ -83,8 +89,8 @@ export function buildSignAndQueueBody(input: {
         totalAmount,
       };
     }),
-    payments: [{ meansCode, amount: totalCents }],
-    discountAmount: 0,
+    payments: [{ meansCode, amount: paymentAmount }],
+    discountAmount,
     cUf: HOMOLOG_CUF,
   };
 }

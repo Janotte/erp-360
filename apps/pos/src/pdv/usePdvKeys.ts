@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-export type PdvCloseMethod = "default" | "cash" | "pix" | "card" | "discount";
+export type PdvCloseMethod = "default" | "cash" | "pix" | "card";
 
 export type UsePdvKeysOptions = {
   /** Quando true, não despacha ações PDV; preventDefault das F-keys continua. */
@@ -11,6 +11,8 @@ export type UsePdvKeysOptions = {
   onPaf: () => void;
   onMenu: () => void;
   onCloseAttempt: (method: PdvCloseMethod) => void;
+  /** F8 — abre desconto; não fecha a venda. */
+  onDiscount: () => void;
 };
 
 const F_KEYS = new Set([
@@ -85,7 +87,7 @@ export function usePdvKeys(options: UsePdvKeysOptions): void {
           current.onCloseAttempt("cash");
           return;
         case "F8":
-          current.onCloseAttempt("discount");
+          current.onDiscount();
           return;
         case "F9":
           current.onCloseAttempt("card");

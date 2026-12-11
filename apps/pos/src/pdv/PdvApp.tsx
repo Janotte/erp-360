@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { addCartLine, type CartLine } from "./cart";
+import { addCartLine, cartTotals, type CartLine } from "./cart";
 import {
   catalogSearch,
   getConfig,
@@ -13,6 +13,7 @@ import {
 import { formatMoney } from "./format";
 import { CloseCashModal } from "./modals/CloseCashModal";
 import { ConfirmCloseModal } from "./modals/ConfirmCloseModal";
+import { DiscountModal } from "./modals/DiscountModal";
 import { MenuModal, type MenuOption } from "./modals/MenuModal";
 import { PafInfoModal } from "./modals/PafInfoModal";
 import { PaymentMethodsModal } from "./modals/PaymentMethodsModal";
@@ -39,7 +40,8 @@ type ModalKind =
   | "closeCash"
   | "paymentMethods"
   | "settings"
-  | "confirmClose";
+  | "confirmClose"
+  | "discount";
 
 function pickCatalogItem(
   query: string,
@@ -84,8 +86,6 @@ function closeMethodLabel(method: PdvCloseMethod): string {
       return "PIX";
     case "card":
       return "Cartão";
-    case "discount":
-      return "Desconto";
     default:
       return "Fecha cupom";
   }
@@ -95,6 +95,7 @@ export function PdvApp() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const [lines, setLines] = useState<CartLine[]>([]);
+  const [discountCents, setDiscountCents] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [consulted, setConsulted] = useState<CatalogSearchItem | null>(null);
   const [saleOpen, setSaleOpen] = useState(false);
@@ -165,6 +166,9 @@ export function PdvApp() {
       window.clearInterval(timer);
     };
   }, []);
+
+  const itemsTotalCents = cartTotals(lines).totalCents;
+  const effectiveDiscountCents = Math.min(discountCents, itemsTotalCents);
 
   const selectedLine =
     selectedKey != null
@@ -268,6 +272,7 @@ export function PdvApp() {
   function handleOpenSale() {
     setSaleOpen(true);
     setLines([]);
+    setDiscountCents(0);
     setSelectedKey(null);
     setConsulted(null);
     setSearch("");
@@ -276,14 +281,18 @@ export function PdvApp() {
     focusSearch();
   }
 
+  function handleDiscount() {
+    if (lines.length === 0) {
+      showMessage("Carrinho vazio. Adicione itens antes do desconto.", true);
+      return;
+    }
+    setModal("discount");
+    showMessage("Informe o desconto da venda (F3 confirma).");
+  }
+
   function handleCloseAttempt(method: PdvCloseMethod) {
     if (lines.length === 0) {
       showMessage("Carrinho vazio. Adicione itens antes de fechar.", true);
-      return;
-    }
-
-    if (method === "discount") {
-      showMessage("Desconto completo no plano 05", true);
       return;
     }
 
@@ -297,12 +306,6 @@ export function PdvApp() {
 
     if (lines.length === 0) {
       showMessage("Carrinho vazio. Adicione itens antes de fechar.", true);
-      closeModal();
-      return;
-    }
-
-    if (method === "discount") {
-      showMessage("Desconto completo no plano 05", true);
       closeModal();
       return;
     }
@@ -326,11 +329,13 @@ export function PdvApp() {
       lines,
       method,
       cnpj: status.taxId,
+      discountAmount: effectiveDiscountCents,
     });
 
     try {
       const result = await signAndQueueSale(body);
       setLines([]);
+      setDiscountCents(0);
       setSelectedKey(null);
       setConsulted(null);
       setSaleOpen(false);
@@ -422,7 +427,7 @@ export function PdvApp() {
         handleCloseAttempt("cash");
         return;
       case "F8":
-        handleCloseAttempt("discount");
+        handleDiscount();
         return;
       case "F9":
         handleCloseAttempt("card");
@@ -445,6 +450,7 @@ export function PdvApp() {
     onPaf: () => setModal("paf"),
     onMenu: () => setModal("menu"),
     onCloseAttempt: handleCloseAttempt,
+    onDiscount: handleDiscount,
   });
 
   return (
@@ -471,6 +477,7 @@ export function PdvApp() {
           <PdvReceipt
             lines={lines}
             selectedKey={selectedKey}
+            discountCents={effectiveDiscountCents}
             onSelect={(key) => {
               setSelectedKey(key);
               setConsulted(null);
@@ -513,6 +520,20 @@ export function PdvApp() {
         method={closeMethod}
         onClose={closeModal}
         onConfirm={handleConfirmClose}
+      />
+      <DiscountModal
+        open={modal === "discount"}
+        itemsTotalCents={itemsTotalCents}
+        initialDiscountCents={effectiveDiscountCents}
+        onClose={closeModal}
+        onConfirm={(cents) => {
+          setDiscountCents(cents);
+          showMessage(
+            cents > 0
+              ? `Desconto aplicado: ${formatMoney(cents)}.`
+              : "Desconto removido.",
+          );
+        }}
       />
     </div>
   );
