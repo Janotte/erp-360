@@ -160,11 +160,28 @@ test('sign-and-queue debita estoque de item com tracksStock', async () => {
   });
 
   assert.equal(response.statusCode, 201, response.body);
+  const body = response.json() as {
+    localSaleId: string;
+    accessKey: string;
+    danfeHtml: string;
+  };
+  assert.equal(typeof body.accessKey, 'string');
+  assert.ok(body.accessKey.length >= 44);
+  assert.match(body.danfeHtml, new RegExp(body.accessKey));
+  assert.match(body.danfeHtml, /24,68|VALOR A PAGAR/);
   assert.equal(
     connection.db.select().from(stockBalances).where(eq(stockBalances.itemId, ITEM_ID)).get()
       ?.quantity,
     '8.0000',
   );
+
+  const danfeResponse = await server.inject({
+    method: 'GET',
+    url: `/sales/${body.localSaleId}/danfe`,
+  });
+  assert.equal(danfeResponse.statusCode, 200, danfeResponse.body);
+  const danfeBody = danfeResponse.json() as { danfeHtml: string; accessKey: string | null };
+  assert.match(danfeBody.danfeHtml, new RegExp(body.accessKey));
 
   await server.close();
   connection.close();

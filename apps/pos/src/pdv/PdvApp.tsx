@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { addCartLine, cartTotals, type CartLine } from "./cart";
 import {
   catalogSearch,
+  fetchSaleDanfe,
   getConfig,
   health,
   LocalApiError,
@@ -10,6 +11,7 @@ import {
   vaultStatus,
   type CatalogSearchItem,
 } from "./localApi";
+import { openDanfePreview } from "./danfePreview";
 import { formatMoney } from "./format";
 import { CloseCashModal } from "./modals/CloseCashModal";
 import { ConfirmCloseModal } from "./modals/ConfirmCloseModal";
@@ -106,6 +108,8 @@ export function PdvApp() {
 
   const [modal, setModal] = useState<ModalKind>(null);
   const [closeMethod, setCloseMethod] = useState<PdvCloseMethod | null>(null);
+  const [lastLocalSaleId, setLastLocalSaleId] = useState<string | null>(null);
+  const [lastDanfeHtml, setLastDanfeHtml] = useState<string | null>(null);
 
   const [runtimeHealth, setRuntimeHealth] = useState<
     "checking" | "online" | "offline"
@@ -341,10 +345,22 @@ export function PdvApp() {
       setSaleOpen(false);
       setSearch("");
       setQuantity(1);
+      setLastLocalSaleId(result.localSaleId);
+      setLastDanfeHtml(result.danfeHtml);
       showMessage(
         `NFC-e enfileirada: série ${result.series} nº ${result.number}.`,
       );
       closeModal();
+      try {
+        openDanfePreview(result.danfeHtml);
+      } catch (previewError) {
+        showMessage(
+          previewError instanceof Error
+            ? previewError.message
+            : "DANFE gerada, mas a janela de impressão foi bloqueada.",
+          true,
+        );
+      }
     } catch (error) {
       if (
         error instanceof LocalApiError &&
@@ -367,8 +383,48 @@ export function PdvApp() {
     }
   }
 
+  async function handleReprintLastDanfe() {
+    if (lastDanfeHtml) {
+      try {
+        openDanfePreview(lastDanfeHtml);
+        showMessage("Reimprimindo última DANFE.");
+      } catch (error) {
+        showMessage(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a DANFE.",
+          true,
+        );
+      }
+      return;
+    }
+
+    if (!lastLocalSaleId) {
+      showMessage("Nenhuma NFC-e fechada nesta sessão para reimprimir.", true);
+      return;
+    }
+
+    try {
+      const danfe = await fetchSaleDanfe(lastLocalSaleId);
+      setLastDanfeHtml(danfe.danfeHtml);
+      openDanfePreview(danfe.danfeHtml);
+      showMessage("Reimprimindo última DANFE.");
+    } catch (error) {
+      showMessage(
+        error instanceof Error
+          ? error.message
+          : "DANFE indisponível para reimpressão.",
+        true,
+      );
+    }
+  }
+
   function handleMenuSelect(option: MenuOption) {
     switch (option) {
+      case "reprintDanfe":
+        closeModal();
+        void handleReprintLastDanfe();
+        return;
       case "supply":
         setModal("supply");
         return;
@@ -486,13 +542,24 @@ export function PdvApp() {
           <PdvProductPanel product={panelProduct} />
         </section>
       </main>
-      <PdvFooter saleOpen={saleOpen} onAction={handleAction} />
+      <PdvFooter
+        saleOpen={saleOpen}
+        onAction={handleAction}
+        onReprintDanfe={
+          lastLocalSaleId || lastDanfeHtml
+            ? () => {
+                void handleReprintLastDanfe();
+              }
+            : undefined
+        }
+      />
 
       <PafInfoModal open={modal === "paf"} onClose={closeModal} />
       <MenuModal
         open={modal === "menu"}
         onClose={closeModal}
         onSelect={handleMenuSelect}
+        reprintEnabled={Boolean(lastLocalSaleId || lastDanfeHtml)}
       />
       <SupplyModal
         open={modal === "supply"}

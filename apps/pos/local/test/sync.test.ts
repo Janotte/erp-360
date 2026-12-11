@@ -272,12 +272,19 @@ test('sign-and-queue consumes the local number and creates sale and outbox rows'
   });
 
   assert.equal(response.statusCode, 201, response.body);
-  assert.deepEqual(response.json(), {
-    localSaleId: 'sale-1',
-    series: 1,
-    number: 10,
-    status: 'signed_local',
-  });
+  const signed = response.json() as {
+    localSaleId: string;
+    series: number;
+    number: number;
+    status: string;
+    accessKey: string;
+    danfeHtml: string;
+  };
+  assert.equal(signed.localSaleId, 'sale-1');
+  assert.equal(signed.series, 1);
+  assert.equal(signed.number, 10);
+  assert.equal(signed.status, 'signed_local');
+  assert.match(signed.danfeHtml, new RegExp(signed.accessKey));
   assert.equal(
     connection.db.select().from(numberRanges).where(eq(numberRanges.id, 'range-1')).get()
       ?.nextNumber,
@@ -291,12 +298,15 @@ test('sign-and-queue consumes the local number and creates sale and outbox rows'
       .get()?.signedXml ?? '',
     /<Signature /,
   );
+  const outboxRow = connection.db
+    .select()
+    .from(outbox)
+    .where(eq(outbox.localId, 'sale-1'))
+    .get();
+  assert.ok(outboxRow);
+  assert.doesNotMatch(outboxRow.bodyJson, /danfeHtml/);
   assert.equal(
-    connection.db
-      .select()
-      .from(outbox)
-      .where(eq(outbox.localId, 'sale-1'))
-      .get()?.status,
+    outboxRow.status,
     'pending',
   );
 

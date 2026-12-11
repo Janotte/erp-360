@@ -3,6 +3,7 @@ import {
   buildNfceAccessKey,
   buildUnsignedNfceXml,
   finalizeNfceSaleTotals,
+  renderNfceDanfeHtml,
   signNfceXml,
   toNfceSyncSalePayload,
   type NfceSaleDraft,
@@ -36,7 +37,8 @@ const itemSchema = z.object({
 const paymentSchema = z.object({
   paymentMethodId: z.string().uuid().optional(),
   meansCode: z.string().regex(/^[0-9]{2}$/),
-  amount: z.number().int().positive(),
+  /** 0 permitido (desconto igual ao total dos itens). */
+  amount: z.number().int().nonnegative(),
 });
 
 const saleBodySchema = z.object({
@@ -127,7 +129,14 @@ export function registerSalesRoutes(
         });
         const totals = finalizeNfceSaleTotals(draft);
         const payload = toNfceSyncSalePayload({ draft, signedXml, totals });
+        const danfeHtml = renderNfceDanfeHtml({ draft, accessKey, totals });
         const now = new Date().toISOString();
+        // Persist DANFE locally for reprint; outbox keeps sync-clean payload.
+        const localPayload = {
+          ...payload,
+          accessKey,
+          danfeHtml,
+        };
 
         tx.update(numberRanges)
           .set({ nextNumber: range.nextNumber + 1 })
@@ -140,7 +149,7 @@ export function registerSalesRoutes(
             number: draft.number,
             status: 'signed_local',
             signedXml,
-            payloadJson: JSON.stringify(payload),
+            payloadJson: JSON.stringify(localPayload),
             createdAt: now,
           })
           .run();
@@ -161,6 +170,8 @@ export function registerSalesRoutes(
           series: config.series,
           number: draft.number,
           status: 'signed_local' as const,
+          accessKey,
+          danfeHtml,
         };
       });
       return reply.code(201).send(saved);
@@ -178,4 +189,44 @@ export function registerSalesRoutes(
       throw error;
     }
   });
+
+  server.get<{ Params: { localSaleId: string } }>(
+    '/sales/:localSaleId/danfe',
+    async (request, reply) => {
+      const localSaleId = request.params.localSaleId?.trim();
+      if (!localSaleId) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
+
+      const sale = db
+        .select()
+        .from(localSales)
+        .where(eq(localSales.localSaleId, localSaleId))
+        .get();
+
+      if (!sale) {
+        return reply.code(404).send({ error: 'sale_not_found' });
+      }
+
+      let stored: { accessKey?: string; danfeHtml?: string };
+      try {
+        stored = JSON.parse(sale.payloadJson) as {
+          accessKey?: string;
+          danfeHtml?: string;
+        };
+      } catch {
+        return reply.code(404).send({ error: 'danfe_unavailable' });
+      }
+
+      if (typeof stored.danfeHtml !== 'string' || !stored.danfeHtml) {
+        return reply.code(404).send({ error: 'danfe_unavailable' });
+      }
+
+      return reply.code(200).send({
+        localSaleId: sale.localSaleId,
+        accessKey: typeof stored.accessKey === 'string' ? stored.accessKey : null,
+        danfeHtml: stored.danfeHtml,
+      });
+    },
+  );
 }

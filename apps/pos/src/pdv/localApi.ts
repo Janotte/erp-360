@@ -212,6 +212,14 @@ export type SignAndQueueSaleResult = {
   series: number;
   number: number;
   status: "signed_local";
+  accessKey: string;
+  danfeHtml: string;
+};
+
+export type SaleDanfeResult = {
+  localSaleId: string;
+  accessKey: string | null;
+  danfeHtml: string;
 };
 
 export async function signAndQueueSale(
@@ -222,4 +230,12 @@ export async function signAndQueueSale(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export async function fetchSaleDanfe(
+  localSaleId: string,
+): Promise<SaleDanfeResult> {
+  return localRequest<SaleDanfeResult>(
+    `/sales/${encodeURIComponent(localSaleId)}/danfe`,
+  );
 }

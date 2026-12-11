@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { useDialogOpen } from "./useDialogOpen";
 
 export type MenuOption =
+  | "reprintDanfe"
   | "supply"
   | "withdraw"
   | "closeCash"
@@ -13,9 +14,21 @@ type MenuModalProps = {
   open: boolean;
   onClose: () => void;
   onSelect: (option: MenuOption) => void;
+  reprintEnabled?: boolean;
 };
 
-const OPTIONS: { id: MenuOption; label: string; hint: string }[] = [
+const OPTIONS: {
+  id: MenuOption;
+  label: string;
+  hint: string;
+  needsReprint?: boolean;
+}[] = [
+  {
+    id: "reprintDanfe",
+    label: "Reimprimir última DANFE",
+    hint: "Abre o cupom HTML da última NFC-e",
+    needsReprint: true,
+  },
   { id: "supply", label: "Suprimento", hint: "Reforço de caixa" },
   { id: "withdraw", label: "Sangria", hint: "Retirada de caixa" },
   { id: "closeCash", label: "Fechamento", hint: "Resumo de movimentos" },
@@ -31,7 +44,12 @@ const OPTIONS: { id: MenuOption; label: string; hint: string }[] = [
   },
 ];
 
-export function MenuModal({ open, onClose, onSelect }: MenuModalProps) {
+export function MenuModal({
+  open,
+  onClose,
+  onSelect,
+  reprintEnabled = false,
+}: MenuModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { onDialogClose, onDialogCancel } = useDialogOpen(
     dialogRef,
@@ -54,19 +72,27 @@ export function MenuModal({ open, onClose, onSelect }: MenuModalProps) {
       </header>
 
       <ul className="pdv-menu-list">
-        {OPTIONS.map((option) => (
-          <li key={option.id}>
-            <button
-              type="button"
-              onClick={() => {
-                onSelect(option.id);
-              }}
-            >
-              <strong>{option.label}</strong>
-              <span>{option.hint}</span>
-            </button>
-          </li>
-        ))}
+        {OPTIONS.map((option) => {
+          const disabled = Boolean(option.needsReprint && !reprintEnabled);
+          return (
+            <li key={option.id}>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  onSelect(option.id);
+                }}
+              >
+                <strong>{option.label}</strong>
+                <span>
+                  {disabled
+                    ? "Nenhuma NFC-e fechada nesta sessão"
+                    : option.hint}
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </dialog>
   );
