@@ -5,6 +5,9 @@ import Fastify from 'fastify';
 
 import type { PosDatabase } from './db/client.js';
 import { openPosDb } from './db/client.js';
+import { registerPafRoute } from './paf.js';
+import { registerCashRoutes } from './routes/cash.js';
+import { registerCatalogRoutes } from './routes/catalog.js';
 import { registerConfigRoutes } from './routes/config.js';
 import { registerHealthRoute } from './routes/health.js';
 import { registerSalesRoutes } from './routes/sales.js';
@@ -48,6 +51,9 @@ export function buildLocalServer(options: {
   registerVaultRoutes(server, options.db, options.vaultSecret);
   registerSyncRoutes(server, options.db);
   registerSalesRoutes(server, options.db, options.vaultSecret);
+  registerCatalogRoutes(server, options.db);
+  registerCashRoutes(server, options.db);
+  registerPafRoute(server);
 
   return server;
 }
