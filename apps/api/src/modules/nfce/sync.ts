@@ -9,9 +9,10 @@ import {
   nfceDocumentItems,
   nfceDocumentPayments,
   nfceDocuments,
+  nfceNumberRanges,
 } from '@erp-360/mod-nfce';
 import { round4 } from '@erp-360/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
@@ -106,7 +107,7 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
     const { tenantId } = request.user;
     const { deviceId } = request.body;
     const [device] = await db
-      .select({ id: nfceDevices.id })
+      .select({ id: nfceDevices.id, series: nfceDevices.series })
       .from(nfceDevices)
       .where(
         and(
@@ -141,6 +142,60 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
             .limit(1);
           if (existing) {
             return { status: 'duplicate' as const, documentId: existing.id };
+          }
+
+          if (sale.series !== device.series) {
+            throw new SyncRejection(
+              'A série da venda não corresponde à série do dispositivo.',
+            );
+          }
+
+          const [range] = await tx
+            .select({
+              id: nfceNumberRanges.id,
+              endNumber: nfceNumberRanges.endNumber,
+              nextNumber: nfceNumberRanges.nextNumber,
+            })
+            .from(nfceNumberRanges)
+            .where(
+              and(
+                eq(nfceNumberRanges.tenantId, tenantId),
+                eq(nfceNumberRanges.deviceId, deviceId),
+                eq(nfceNumberRanges.series, sale.series),
+                lte(nfceNumberRanges.startNumber, sale.number),
+                gte(nfceNumberRanges.endNumber, sale.number),
+              ),
+            )
+            .for('update')
+            .limit(1);
+          if (!range || range.nextNumber > range.endNumber) {
+            throw new SyncRejection(
+              'O número da venda não pertence a uma faixa aberta do dispositivo.',
+            );
+          }
+
+          const [duplicateAfterRangeLock] = await tx
+            .select({ id: nfceDocuments.id })
+            .from(nfceDocuments)
+            .where(
+              and(
+                eq(nfceDocuments.tenantId, tenantId),
+                eq(nfceDocuments.deviceId, deviceId),
+                eq(nfceDocuments.localSaleId, sale.localSaleId),
+              ),
+            )
+            .limit(1);
+          if (duplicateAfterRangeLock) {
+            return {
+              status: 'duplicate' as const,
+              documentId: duplicateAfterRangeLock.id,
+            };
+          }
+
+          if (sale.number !== range.nextNumber) {
+            throw new SyncRejection(
+              `O número da venda não corresponde ao próximo número da faixa (${range.nextNumber}).`,
+            );
           }
 
           const totalAmount = sale.items.reduce(
@@ -349,6 +404,16 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
           if (movements.length > 0) {
             await tx.insert(stockMovements).values(movements);
           }
+
+          await tx
+            .update(nfceNumberRanges)
+            .set({ nextNumber: sale.number + 1 })
+            .where(
+              and(
+                eq(nfceNumberRanges.id, range.id),
+                eq(nfceNumberRanges.tenantId, tenantId),
+              ),
+            );
 
           return { status: 'accepted' as const, documentId: document.id };
         });

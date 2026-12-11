@@ -32,6 +32,7 @@ type SyncResponse = {
   sales: Array<{
     localSaleId: string;
     status: 'accepted' | 'duplicate' | 'rejected';
+    reason?: string;
     documentId?: string;
   }>;
   cashMovements: Array<{
@@ -116,10 +117,12 @@ describe('fundação NFC-e', { concurrency: false }, () => {
 
   function salePayload({
     localSaleId = 'venda-local-1',
+    series = '001',
     number = 1,
     quantity = 3,
   }: {
     localSaleId?: string;
+    series?: string;
     number?: number;
     quantity?: number;
   } = {}) {
@@ -128,7 +131,7 @@ describe('fundação NFC-e', { concurrency: false }, () => {
       sales: [
         {
           localSaleId,
-          series: '001',
+          series,
           number,
           occurredOn: '2026-12-11',
           signedXml: '<nfeProc/>',
@@ -178,6 +181,46 @@ describe('fundação NFC-e', { concurrency: false }, () => {
     assert.equal(body.nextNumber, body.startNumber);
   });
 
+  it('rejeita venda com série diferente da série do dispositivo', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload: salePayload({
+        localSaleId: 'venda-serie-incorreta',
+        series: '002',
+      }),
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as SyncResponse;
+    assert.equal(body.sales[0]?.status, 'rejected');
+    assert.equal(
+      body.sales[0]?.reason,
+      'A série da venda não corresponde à série do dispositivo.',
+    );
+  });
+
+  it('rejeita venda cujo número não seja o próximo da faixa', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload: salePayload({
+        localSaleId: 'venda-fora-de-sequencia',
+        number: 2,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as SyncResponse;
+    assert.equal(body.sales[0]?.status, 'rejected');
+    assert.equal(
+      body.sales[0]?.reason,
+      'O número da venda não corresponde ao próximo número da faixa (1).',
+    );
+  });
+
   it('sincroniza venda e baixa o estoque com movimento NFC-e', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -220,6 +263,17 @@ describe('fundação NFC-e', { concurrency: false }, () => {
     );
     assert.equal(movement?.nfceDocumentId, body.sales[0]?.documentId);
     assert.ok(movement?.nfceDocumentItemId);
+
+    const [range] = await db
+      .select({ nextNumber: nfceNumberRanges.nextNumber })
+      .from(nfceNumberRanges)
+      .where(
+        and(
+          eq(nfceNumberRanges.tenantId, tenantId),
+          eq(nfceNumberRanges.deviceId, deviceId),
+        ),
+      );
+    assert.equal(range?.nextNumber, 2);
   });
 
   it('trata replay da venda como duplicado sem nova baixa', async () => {
@@ -245,6 +299,17 @@ describe('fundação NFC-e', { concurrency: false }, () => {
       .from(stockMovements)
       .where(eq(stockMovements.tenantId, tenantId));
     assert.equal(movements.length, 1);
+
+    const [range] = await db
+      .select({ nextNumber: nfceNumberRanges.nextNumber })
+      .from(nfceNumberRanges)
+      .where(
+        and(
+          eq(nfceNumberRanges.tenantId, tenantId),
+          eq(nfceNumberRanges.deviceId, deviceId),
+        ),
+      );
+    assert.equal(range?.nextNumber, 2);
   });
 
   it('rejeita venda sem estoque e preserva o saldo', async () => {
