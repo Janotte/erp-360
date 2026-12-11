@@ -13,6 +13,7 @@
   "dependencies": {
     "@erp-360/mod-nfce": "workspace:*",
     "@erp-360/shared": "workspace:*",
+    "@fastify/cors": "^11.4.3",
     "better-sqlite3": "^12.4.1",
     "drizzle-orm": "^0.45.2",
     "fastify": "^5.12.5",

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import cors from '@fastify/cors';
 import Fastify from 'fastify';
 
 import type { PosDatabase } from './db/client.js';
@@ -34,6 +35,14 @@ export function buildLocalServer(options: {
 }) {
   const server = Fastify({ logger: false });
 
+  server.register(cors, {
+    origin: [
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/,
+      'tauri://localhost',
+      'http://tauri.localhost',
+    ],
+    methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+  });
   registerHealthRoute(server);
   registerConfigRoutes(server, options.db);
   registerVaultRoutes(server, options.db, options.vaultSecret);
