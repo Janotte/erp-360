@@ -5,6 +5,9 @@ import {
   catalogSearch,
   getConfig,
   health,
+  LocalApiError,
+  signAndQueueSale,
+  vaultStatus,
   type CatalogSearchItem,
 } from "./localApi";
 import { formatMoney } from "./format";
@@ -21,6 +24,7 @@ import { PdvFooter, type PdvFooterAction } from "./PdvFooter";
 import { PdvHeader } from "./PdvHeader";
 import { PdvProductPanel, type ProductPanelView } from "./PdvProductPanel";
 import { PdvReceipt } from "./PdvReceipt";
+import { buildSignAndQueueBody, digitsOnly } from "./saleClose";
 import { usePdvKeys, type PdvCloseMethod } from "./usePdvKeys";
 import "./pdv.css";
 
@@ -273,11 +277,89 @@ export function PdvApp() {
   }
 
   function handleCloseAttempt(method: PdvCloseMethod) {
+    if (lines.length === 0) {
+      showMessage("Carrinho vazio. Adicione itens antes de fechar.", true);
+      return;
+    }
+
+    if (method === "discount") {
+      showMessage("Desconto completo no plano 05", true);
+      return;
+    }
+
     setCloseMethod(method);
     setModal("confirmClose");
-    showMessage(
-      `Confirmar fechamento (${closeMethodLabel(method)}) — plano 05.`,
-    );
+    showMessage(`Confirmar fechamento (${closeMethodLabel(method)}).`);
+  }
+
+  async function handleConfirmClose() {
+    const method = closeMethod ?? "default";
+
+    if (lines.length === 0) {
+      showMessage("Carrinho vazio. Adicione itens antes de fechar.", true);
+      closeModal();
+      return;
+    }
+
+    if (method === "discount") {
+      showMessage("Desconto completo no plano 05", true);
+      closeModal();
+      return;
+    }
+
+    let status;
+    try {
+      status = await vaultStatus();
+    } catch (error) {
+      throw new Error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível consultar o certificado A1.",
+      );
+    }
+
+    if (!status.configured || !digitsOnly(status.taxId)) {
+      throw new Error("Importe o certificado A1 antes de fechar.");
+    }
+
+    const body = buildSignAndQueueBody({
+      lines,
+      method,
+      cnpj: status.taxId,
+    });
+
+    try {
+      const result = await signAndQueueSale(body);
+      setLines([]);
+      setSelectedKey(null);
+      setConsulted(null);
+      setSaleOpen(false);
+      setSearch("");
+      setQuantity(1);
+      showMessage(
+        `NFC-e enfileirada: série ${result.series} nº ${result.number}.`,
+      );
+      closeModal();
+    } catch (error) {
+      if (
+        error instanceof LocalApiError &&
+        error.status === 409 &&
+        error.code === "number_range_unavailable"
+      ) {
+        throw new Error(
+          "Faixa de numeração esgotada ou indisponível. Atualize a numeração no sync.",
+        );
+      }
+      if (
+        error instanceof Error &&
+        /certificate vault is not configured/i.test(error.message)
+      ) {
+        throw new Error("Importe o certificado A1 antes de fechar.");
+      }
+      throw error instanceof Error
+        ? error
+        : new Error("Falha ao assinar e enfileirar a venda.");
+    }
   }
 
   function handleMenuSelect(option: MenuOption) {
@@ -334,10 +416,10 @@ export function PdvApp() {
         void handlePriceLookup();
         return;
       case "F6":
-        handleCloseAttempt("cash");
+        handleCloseAttempt("pix");
         return;
       case "F7":
-        handleCloseAttempt("pix");
+        handleCloseAttempt("cash");
         return;
       case "F8":
         handleCloseAttempt("discount");
@@ -430,12 +512,7 @@ export function PdvApp() {
         open={modal === "confirmClose"}
         method={closeMethod}
         onClose={closeModal}
-        onConfirm={() => {
-          showMessage(
-            `Fechamento (${closeMethodLabel(closeMethod ?? "default")}) — aguardando plano 05.`,
-          );
-          closeModal();
-        }}
+        onConfirm={handleConfirmClose}
       />
     </div>
   );

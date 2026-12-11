@@ -43,8 +43,8 @@ const IDLE_BUTTONS: FooterButton[] = [
 
 const SALE_BUTTONS: FooterButton[] = [
   { key: "F3", label: "Fecha cupom" },
-  { key: "F6", label: "Dinheiro" },
-  { key: "F7", label: "PIX" },
+  { key: "F6", label: "PIX" },
+  { key: "F7", label: "Dinheiro" },
   { key: "F8", label: "Desconto" },
   { key: "F9", label: "Cartão" },
   { key: "F10", label: "Menu" },

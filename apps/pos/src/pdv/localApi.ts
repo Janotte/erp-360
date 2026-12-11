@@ -66,6 +66,18 @@ export type PafInfo = {
   };
 };
 
+export class LocalApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = "LocalApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function localRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${localBaseUrl}${path}`, init);
   const text = await response.text();
@@ -73,8 +85,11 @@ async function localRequest<T>(path: string, init?: RequestInit): Promise<T> {
     ? (JSON.parse(text) as T & { message?: string; error?: string })
     : null;
   if (!response.ok) {
-    throw new Error(
-      body?.message ?? body?.error ?? `Falha local (${response.status})`,
+    const code = body?.error;
+    throw new LocalApiError(
+      response.status,
+      body?.message ?? code ?? `Falha local (${response.status})`,
+      typeof code === "string" ? code : undefined,
     );
   }
   return body as T;
@@ -135,4 +150,76 @@ export async function cashMovements(
 
 export async function pafInfo(): Promise<PafInfo> {
   return localRequest<PafInfo>("/paf/info");
+}
+
+export type VaultStatus =
+  | { configured: false }
+  | { configured: true; taxId: string; validUntil: string };
+
+export async function vaultStatus(): Promise<VaultStatus> {
+  return localRequest<VaultStatus>("/vault/status");
+}
+
+export type SignAndQueueSaleItem = {
+  lineNumber: number;
+  itemId: string;
+  code: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  totalAmount: number;
+  ncm?: string;
+  cfop?: string;
+  unit?: string;
+};
+
+export type SignAndQueueSalePayment = {
+  paymentMethodId?: string;
+  meansCode: string;
+  amount: number;
+};
+
+export type SignAndQueueSaleBody = {
+  localSaleId: string;
+  occurredOn: string;
+  environment: "homologation" | "production";
+  issuer: {
+    cnpj: string;
+    ie: string;
+    name: string;
+    fantasyName?: string;
+    address: {
+      street: string;
+      number: string;
+      neighborhood: string;
+      cityCode: string;
+      cityName: string;
+      state: string;
+      postalCode: string;
+    };
+  };
+  consumerCpf?: string | null;
+  items: SignAndQueueSaleItem[];
+  payments: SignAndQueueSalePayment[];
+  discountAmount: number;
+  csosn?: string;
+  cUf: string;
+  cNf?: string;
+};
+
+export type SignAndQueueSaleResult = {
+  localSaleId: string;
+  series: number;
+  number: number;
+  status: "signed_local";
+};
+
+export async function signAndQueueSale(
+  body: SignAndQueueSaleBody,
+): Promise<SignAndQueueSaleResult> {
+  return localRequest<SignAndQueueSaleResult>("/sales/sign-and-queue", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }

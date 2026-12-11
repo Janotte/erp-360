@@ -79,10 +79,10 @@ export function usePdvKeys(options: UsePdvKeysOptions): void {
           current.onCloseAttempt("default");
           return;
         case "F6":
-          current.onCloseAttempt("cash");
+          current.onCloseAttempt("pix");
           return;
         case "F7":
-          current.onCloseAttempt("pix");
+          current.onCloseAttempt("cash");
           return;
         case "F8":
           current.onCloseAttempt("discount");

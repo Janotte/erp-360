@@ -22,7 +22,7 @@ const DEFAULT_METHODS: PosPaymentMethod[] = [
     means: "01",
     generateReceivable: false,
     days: 0,
-    shortcut: "F6",
+    shortcut: "F7",
   },
   {
     id: "pix",
@@ -31,7 +31,7 @@ const DEFAULT_METHODS: PosPaymentMethod[] = [
     means: "20",
     generateReceivable: false,
     days: 0,
-    shortcut: "F7",
+    shortcut: "F6",
   },
   {
     id: "card",
