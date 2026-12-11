@@ -14,6 +14,10 @@ import { z } from 'zod';
 import { loadDeviceConfig } from '../cloud.js';
 import type { PosDatabase } from '../db/client.js';
 import { localSales, numberRanges, outbox } from '../db/schema.js';
+import {
+  applyLocalStockOut,
+  InsufficientLocalStockError,
+} from '../sales/applyLocalStock.js';
 import { loadSigningMaterial } from '../vault.js';
 
 const itemSchema = z.object({
@@ -83,6 +87,8 @@ export function registerSalesRoutes(
     const signing = loadSigningMaterial(db, vaultSecret);
     try {
       const saved = db.transaction((tx) => {
+        applyLocalStockOut(tx, parsed.data.items);
+
         const range = tx
           .select()
           .from(numberRanges)
@@ -161,6 +167,13 @@ export function registerSalesRoutes(
     } catch (error) {
       if (error instanceof NoNumberRangeError) {
         return reply.code(409).send({ error: 'number_range_unavailable' });
+      }
+      if (error instanceof InsufficientLocalStockError) {
+        return reply.code(409).send({
+          error: 'insufficient_stock',
+          itemId: error.itemId,
+          code: error.code,
+        });
       }
       throw error;
     }
