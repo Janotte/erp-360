@@ -204,3 +204,40 @@ export const nfceCashMovements = pgTable(
     check('nfce_cash_movements_amount_check', sql`${table.amount} > 0`),
   ],
 );
+
+export const nfceStockDivergences = pgTable(
+  'nfce_stock_divergences',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...tenantColumns,
+    documentId: uuid('document_id').notNull(),
+    itemId: uuid('item_id').notNull(),
+    quantityRequested: numeric('quantity_requested', {
+      precision: 18,
+      scale: 4,
+    }).notNull(),
+    quantityAvailable: numeric('quantity_available', {
+      precision: 18,
+      scale: 4,
+    }).notNull(),
+    quantityShort: numeric('quantity_short', { precision: 18, scale: 4 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('nfce_stock_divergences_id_tenant_id_unique').on(table.id, table.tenantId),
+    foreignKey({
+      name: 'nfce_stock_divergences_document_tenant_fk',
+      columns: [table.documentId, table.tenantId],
+      foreignColumns: [nfceDocuments.id, nfceDocuments.tenantId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'nfce_stock_divergences_item_tenant_fk',
+      columns: [table.itemId, table.tenantId],
+      foreignColumns: [catalogItems.id, catalogItems.tenantId],
+    }).onDelete('restrict'),
+    check(
+      'nfce_stock_divergences_quantity_short_check',
+      sql`${table.quantityShort} > 0`,
+    ),
+  ],
+);
