@@ -15,12 +15,16 @@ import {
   type SyncStatus,
 } from "./localApi";
 import { openDanfePreview } from "./danfePreview";
-import { formatMoney } from "./format";
+import { formatMoney, formatQty } from "./format";
 import { CloseCashModal } from "./modals/CloseCashModal";
 import { ConfirmCloseModal } from "./modals/ConfirmCloseModal";
 import { DiscountModal } from "./modals/DiscountModal";
 import { MenuModal, type MenuOption } from "./modals/MenuModal";
 import { PafInfoModal } from "./modals/PafInfoModal";
+import {
+  RemoveLineModal,
+  type RemovalLine,
+} from "./modals/RemoveLineModal";
 import { PaymentMethodsModal } from "./modals/PaymentMethodsModal";
 import { SettingsModal } from "./modals/SettingsModal";
 import { SupplyModal } from "./modals/SupplyModal";
@@ -31,10 +35,12 @@ import { PdvHeader } from "./PdvHeader";
 import { PdvProductPanel, type ProductPanelView } from "./PdvProductPanel";
 import { PdvReceipt } from "./PdvReceipt";
 import { buildSignAndQueueBody, digitsOnly } from "./saleClose";
+import { parseSearchCommand } from "./searchCommand";
 import { usePdvKeys, type PdvCloseMethod } from "./usePdvKeys";
 import "./pdv.css";
 
-const DEFAULT_MESSAGE = "Enter para adicionar • F5 para consultar preço";
+const DEFAULT_MESSAGE =
+  "Enter adiciona • 3 * código define a quantidade • -nº exclui • F5 consulta preço";
 
 type ModalKind =
   | null
@@ -46,7 +52,8 @@ type ModalKind =
   | "paymentMethods"
   | "settings"
   | "confirmClose"
-  | "discount";
+  | "discount"
+  | "removeLine";
 
 function pickCatalogItem(
   query: string,
@@ -113,6 +120,9 @@ export function PdvApp() {
   const [messageError, setMessageError] = useState(false);
 
   const [modal, setModal] = useState<ModalKind>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<RemovalLine | null>(
+    null,
+  );
   const [closeMethod, setCloseMethod] = useState<PdvCloseMethod | null>(null);
   const [lastLocalSaleId, setLastLocalSaleId] = useState<string | null>(null);
   const [lastDanfeHtml, setLastDanfeHtml] = useState<string | null>(null);
@@ -194,7 +204,9 @@ export function PdvApp() {
     };
   }, []);
 
-  const suggestionQuery = search.trim();
+  const searchCommand = parseSearchCommand(search);
+  const suggestionQuery =
+    searchCommand.type === "add" ? searchCommand.query : "";
   const suggestionOpen =
     suggestionQuery.length > 2 && suggestions.length > 0 && !suggestionsHidden;
 
@@ -261,8 +273,9 @@ export function PdvApp() {
     focusSearch();
   }
 
-  async function resolveSearchItem(): Promise<CatalogSearchItem | null> {
-    const query = search.trim();
+  async function resolveSearchItem(
+    query: string,
+  ): Promise<CatalogSearchItem | null> {
     if (!query) {
       showMessage("Digite um código ou descrição para continuar.", true);
       focusSearch();
@@ -295,13 +308,28 @@ export function PdvApp() {
     return suggestions[activeSuggestion] ?? suggestions[0] ?? null;
   }
 
+  function quantityForAdd(): number | null {
+    const requested =
+      searchCommand.type === "add" ? searchCommand.quantity : null;
+    const qty = requested != null ? requested : quantity;
+    if (!Number.isFinite(qty) || qty < 0.001) {
+      return null;
+    }
+    return qty;
+  }
+
   function addFoundItem(item: CatalogSearchItem) {
     if (!saleOpen) {
       showMessage("Pressione F2 para abrir a NFC-e.", true);
       return;
     }
 
-    const qty = Number.isFinite(quantity) && quantity >= 0.001 ? quantity : 1;
+    const qty = quantityForAdd();
+    if (qty == null) {
+      showMessage("Informe uma quantidade maior que zero.", true);
+      focusSearch();
+      return;
+    }
     const next = addCartLine(lines, {
       itemId: item.itemId,
       code: item.code,
@@ -316,11 +344,76 @@ export function PdvApp() {
     setSuggestions([]);
     setSearch("");
     setQuantity(1);
-    showMessage("Item adicionado.");
+    showMessage(`Item adicionado (${formatQty(qty)}).`);
     focusSearch();
   }
 
+  function requestRemoveLine(lineNumber: number) {
+    if (!saleOpen) {
+      showMessage("Pressione F2 para abrir a NFC-e.", true);
+      return;
+    }
+
+    const line = lineNumber >= 1 ? lines[lineNumber - 1] : undefined;
+    if (!line) {
+      showMessage(`Item ${lineNumber} não está no cupom.`, true);
+      focusSearch();
+      return;
+    }
+
+    setSelectedKey(line.key);
+    setConsulted(null);
+    setPendingRemoval({
+      key: line.key,
+      number: lineNumber,
+      code: line.code,
+      name: line.name,
+      quantity: line.quantity,
+    });
+    setModal("removeLine");
+  }
+
+  function confirmRemoveLine() {
+    if (!pendingRemoval) {
+      return;
+    }
+
+    const index = lines.findIndex((line) => line.key === pendingRemoval.key);
+    if (index < 0) {
+      setPendingRemoval(null);
+      closeModal();
+      showMessage("Este item já não está no cupom.", true);
+      return;
+    }
+
+    const next = lines.filter((line) => line.key !== pendingRemoval.key);
+    const neighbor = next[index] ?? next[index - 1] ?? null;
+    setLines(next);
+    setSelectedKey(neighbor?.key ?? null);
+    setConsulted(null);
+    setSuggestions([]);
+    setSearch("");
+    setPendingRemoval(null);
+    closeModal();
+    showMessage(`Item ${pendingRemoval.number} excluído.`);
+  }
+
   async function handleSearchSubmit() {
+    if (searchCommand.type === "delete") {
+      requestRemoveLine(searchCommand.lineNumber);
+      return;
+    }
+
+    if (
+      searchCommand.quantity != null &&
+      (!Number.isFinite(searchCommand.quantity) ||
+        searchCommand.quantity < 0.001)
+    ) {
+      showMessage("Informe uma quantidade maior que zero.", true);
+      focusSearch();
+      return;
+    }
+
     const picked = highlightedSuggestion();
     if (picked) {
       addFoundItem(picked);
@@ -332,7 +425,13 @@ export function PdvApp() {
       return;
     }
 
-    const item = await resolveSearchItem();
+    if (!searchCommand.query) {
+      showMessage("Digite um código ou descrição para continuar.", true);
+      focusSearch();
+      return;
+    }
+
+    const item = await resolveSearchItem(searchCommand.query);
     if (!item) {
       return;
     }
@@ -341,8 +440,14 @@ export function PdvApp() {
   }
 
   async function handlePriceLookup() {
+    if (searchCommand.type !== "add" || !searchCommand.query) {
+      showMessage("Digite um código ou descrição para consultar o preço.", true);
+      focusSearch();
+      return;
+    }
+
     const picked = highlightedSuggestion();
-    const item = picked ?? (await resolveSearchItem());
+    const item = picked ?? (await resolveSearchItem(searchCommand.query));
     if (!item) {
       return;
     }
@@ -708,6 +813,15 @@ export function PdvApp() {
         method={closeMethod}
         onClose={closeModal}
         onConfirm={handleConfirmClose}
+      />
+      <RemoveLineModal
+        open={modal === "removeLine"}
+        line={pendingRemoval}
+        onClose={() => {
+          setPendingRemoval(null);
+          closeModal();
+        }}
+        onConfirm={confirmRemoveLine}
       />
       <DiscountModal
         open={modal === "discount"}

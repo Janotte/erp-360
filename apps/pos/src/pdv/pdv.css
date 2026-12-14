@@ -85,6 +85,10 @@ button:disabled {
   margin-bottom: 7px;
 }
 
+.pdv-qty-field {
+  flex: none;
+}
+
 .pdv-qty {
   display: flex;
   gap: 6px;
@@ -691,6 +695,7 @@ button:disabled {
   }
 
   .pdv-entry {
+    flex-direction: column;
     gap: 10px;
   }
 

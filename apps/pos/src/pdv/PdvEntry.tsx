@@ -55,40 +55,6 @@ export function PdvEntry({
 
   return (
     <section className="pdv-entry">
-      <div>
-        <label htmlFor="pdv-qty">Quantidade</label>
-        <div className="pdv-qty">
-          <button
-            type="button"
-            aria-label="Diminuir"
-            onClick={() => onQuantityChange(Math.max(0.001, quantity - 1))}
-          >
-            −
-          </button>
-          <input
-            id="pdv-qty"
-            type="number"
-            min={0.001}
-            step={0.001}
-            value={quantity}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              if (!Number.isFinite(next) || next < 0.001) {
-                onQuantityChange(0.001);
-                return;
-              }
-              onQuantityChange(next);
-            }}
-          />
-          <button
-            type="button"
-            aria-label="Aumentar"
-            onClick={() => onQuantityChange(quantity + 1)}
-          >
-            +
-          </button>
-        </div>
-      </div>
       <div className="pdv-search">
         <label htmlFor="pdv-search">
           Buscar item (código, descrição, EAN/GTIN)
@@ -104,7 +70,7 @@ export function PdvEntry({
             aria-activedescendant={activeId}
             autoFocus
             autoComplete="off"
-            placeholder="Digite o código, descrição ou leia o código de barras..."
+            placeholder="Código, descrição, 3 * código ou -nº para excluir"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             onKeyDown={(event) => {
@@ -175,6 +141,40 @@ export function PdvEntry({
           aria-live="polite"
         >
           {message}
+        </div>
+      </div>
+      <div className="pdv-qty-field">
+        <label htmlFor="pdv-qty">Quantidade</label>
+        <div className="pdv-qty">
+          <button
+            type="button"
+            aria-label="Diminuir"
+            onClick={() => onQuantityChange(Math.max(0.001, quantity - 1))}
+          >
+            −
+          </button>
+          <input
+            id="pdv-qty"
+            type="number"
+            min={0.001}
+            step={0.001}
+            value={quantity}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              if (!Number.isFinite(next) || next < 0.001) {
+                onQuantityChange(0.001);
+                return;
+              }
+              onQuantityChange(next);
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Aumentar"
+            onClick={() => onQuantityChange(quantity + 1)}
+          >
+            +
+          </button>
         </div>
       </div>
     </section>
