@@ -125,6 +125,50 @@ test('busca catálogo por q com saldo opcional e q vazio retorna lista vazia', a
   assert.equal(bySku.json()[0].itemId, '11111111-1111-4111-8111-111111111111');
   assert.equal(bySku.json()[0].sku, 'SKU-REFRI');
 
+  connection.db
+    .insert(catalogItems)
+    .values([
+      {
+        itemId: '33333333-3333-4333-8333-333333333333',
+        code: 'Z-01',
+        sku: null,
+        barcode: null,
+        name: 'Zebra Massa',
+        unitPrice: 500,
+        tracksStock: false,
+        updatedAt: '2026-12-11T10:00:00.000Z',
+      },
+      {
+        itemId: '44444444-4444-4444-8444-444444444444',
+        code: 'A-01',
+        sku: null,
+        barcode: null,
+        name: 'Alfa Pao',
+        unitPrice: 300,
+        tracksStock: false,
+        updatedAt: '2026-12-11T10:00:00.000Z',
+      },
+    ])
+    .run();
+
+  const ordered = await server.inject({
+    method: 'GET',
+    url: '/catalog/search?q=a',
+  });
+  assert.equal(ordered.statusCode, 200);
+  assert.deepEqual(
+    ordered.json().map((item: { name: string }) => item.name),
+    ['Água Mineral', 'Alfa Pao', 'Refrigerante Cola 2L', 'Zebra Massa'],
+  );
+
+  const upper = await server.inject({
+    method: 'GET',
+    url: '/catalog/search?q=ALFA',
+  });
+  assert.equal(upper.statusCode, 200);
+  assert.equal(upper.json().length, 1);
+  assert.equal(upper.json()[0].name, 'Alfa Pao');
+
   const withoutStock = await server.inject({
     method: 'GET',
     url: '/catalog/search?q=mineral',

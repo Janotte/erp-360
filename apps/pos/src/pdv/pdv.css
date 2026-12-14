@@ -107,6 +107,10 @@ button:disabled {
   flex: 1;
 }
 
+.pdv-search__field {
+  position: relative;
+}
+
 .pdv-entry input {
   height: 52px;
   border: 1px solid #b5c2d4;
@@ -124,6 +128,59 @@ button:disabled {
 
 .pdv-search input {
   width: 100%;
+}
+
+.pdv-suggest {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: white;
+  border: 1px solid #b5c2d4;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px #14223822;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.pdv-suggest__option {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 8px 10px;
+  font: inherit;
+  color: #172338;
+  cursor: pointer;
+}
+
+.pdv-suggest__option--active {
+  background: #dbeafe;
+}
+
+.pdv-suggest__code {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.pdv-suggest__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdv-suggest__price {
+  font-weight: 700;
+  color: #1d4ed8;
 }
 
 .pdv-message {

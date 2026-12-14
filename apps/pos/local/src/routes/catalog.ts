@@ -49,8 +49,17 @@ export function registerCatalogRoutes(
           sql`lower(${catalogItems.name}) like ${pattern}`,
         ),
       )
-      .limit(20)
-      .all();
+      .all()
+      .sort(
+        (left, right) =>
+          left.name.localeCompare(right.name, 'pt-BR', {
+            sensitivity: 'base',
+          }) ||
+          left.code.localeCompare(right.code, 'pt-BR', {
+            sensitivity: 'base',
+          }),
+      )
+      .slice(0, 20);
 
     return reply.send(
       rows.map((row) => ({

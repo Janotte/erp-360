@@ -106,6 +106,9 @@ export function PdvApp() {
   const [saleOpen, setSaleOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [search, setSearch] = useState("");
+  const [suggestions, setSuggestions] = useState<CatalogSearchItem[]>([]);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
+  const [suggestionsHidden, setSuggestionsHidden] = useState(false);
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
   const [messageError, setMessageError] = useState(false);
 
@@ -191,6 +194,42 @@ export function PdvApp() {
     };
   }, []);
 
+  const suggestionQuery = search.trim();
+  const suggestionOpen =
+    suggestionQuery.length > 2 && suggestions.length > 0 && !suggestionsHidden;
+
+  useEffect(() => {
+    setSuggestionsHidden(false);
+  }, [search]);
+
+  useEffect(() => {
+    if (suggestionQuery.length <= 2) {
+      setSuggestions([]);
+      setActiveSuggestion(0);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void catalogSearch(suggestionQuery)
+        .then((results) => {
+          if (cancelled) return;
+          setSuggestions(results);
+          setActiveSuggestion(0);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setSuggestions([]);
+          setActiveSuggestion(0);
+        });
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [suggestionQuery]);
+
   const itemsTotalCents = cartTotals(lines).totalCents;
   const effectiveDiscountCents = Math.min(discountCents, itemsTotalCents);
 
@@ -251,14 +290,14 @@ export function PdvApp() {
     }
   }
 
-  async function handleSearchSubmit() {
+  function highlightedSuggestion(): CatalogSearchItem | null {
+    if (!suggestionOpen) return null;
+    return suggestions[activeSuggestion] ?? suggestions[0] ?? null;
+  }
+
+  function addFoundItem(item: CatalogSearchItem) {
     if (!saleOpen) {
       showMessage("Pressione F2 para abrir a NFC-e.", true);
-      return;
-    }
-
-    const item = await resolveSearchItem();
-    if (!item) {
       return;
     }
 
@@ -274,14 +313,36 @@ export function PdvApp() {
     setLines(next);
     setSelectedKey(added.key);
     setConsulted(null);
+    setSuggestions([]);
     setSearch("");
     setQuantity(1);
     showMessage("Item adicionado.");
     focusSearch();
   }
 
-  async function handlePriceLookup() {
+  async function handleSearchSubmit() {
+    const picked = highlightedSuggestion();
+    if (picked) {
+      addFoundItem(picked);
+      return;
+    }
+
+    if (!saleOpen) {
+      showMessage("Pressione F2 para abrir a NFC-e.", true);
+      return;
+    }
+
     const item = await resolveSearchItem();
+    if (!item) {
+      return;
+    }
+
+    addFoundItem(item);
+  }
+
+  async function handlePriceLookup() {
+    const picked = highlightedSuggestion();
+    const item = picked ?? (await resolveSearchItem());
     if (!item) {
       return;
     }
@@ -569,6 +630,25 @@ export function PdvApp() {
           onQuantityChange={setQuantity}
           onSearchChange={setSearch}
           onSearchSubmit={() => void handleSearchSubmit()}
+          suggestions={suggestions}
+          suggestionOpen={suggestionOpen}
+          activeSuggestion={activeSuggestion}
+          onSuggestionMove={(direction) => {
+            if (suggestions.length === 0) return;
+            if (suggestionsHidden) {
+              setSuggestionsHidden(false);
+              return;
+            }
+            setActiveSuggestion((current) => {
+              const next = current + direction;
+              if (next < 0) return suggestions.length - 1;
+              if (next >= suggestions.length) return 0;
+              return next;
+            });
+          }}
+          onSuggestionDismiss={() => setSuggestionsHidden(true)}
+          onSuggestionHighlight={setActiveSuggestion}
+          onSuggestionPick={addFoundItem}
         />
         <section className="pdv-body">
           <PdvReceipt
