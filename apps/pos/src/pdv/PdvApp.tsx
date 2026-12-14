@@ -121,7 +121,7 @@ export function PdvApp() {
     pending: 0,
     errors: 0,
   });
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [deviceCode, setDeviceCode] = useState<string | null>(null);
   const [series, setSeries] = useState<number | null>(null);
   const [storeLabel, setStoreLabel] = useState("Loja");
   const [clock, setClock] = useState(() =>
@@ -172,7 +172,7 @@ export function PdvApp() {
         if (cancelled) {
           return;
         }
-        setDeviceId(config.deviceId);
+        setDeviceCode(config.deviceCode);
         setSeries(config.series);
         if (config.cloudBaseUrl) {
           try {
@@ -553,7 +553,7 @@ export function PdvApp() {
       <PdvHeader
         storeLabel={storeLabel}
         health={runtimeHealth}
-        deviceId={deviceId}
+        deviceCode={deviceCode}
         series={series}
         clock={clock}
         outboxPending={outboxStatus.pending}

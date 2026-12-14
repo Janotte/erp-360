@@ -344,6 +344,7 @@ button:disabled {
 .pdv-dialog__field input,
 .pdv-dialog__field textarea,
 .pdv-dialog__field select,
+.pdv-settings input[type="file"],
 .pdv-pay-table input,
 .pdv-pay-table select {
   font: inherit;

@@ -6,6 +6,9 @@ const MIGRATION_SQL = `
     cloud_base_url TEXT NOT NULL,
     tenant_hint TEXT,
     device_id TEXT NOT NULL,
+    device_code TEXT,
+    operator_email TEXT,
+    emitter_tax_id TEXT,
     access_token TEXT NOT NULL,
     series INTEGER NOT NULL,
     updated_at TEXT NOT NULL
@@ -81,8 +84,25 @@ const MIGRATION_SQL = `
   );
 `;
 
+function addColumn(
+  sqlite: Database.Database,
+  name: string,
+  definition: string,
+): void {
+  const columns = sqlite.prepare('PRAGMA table_info(device_config)').all() as Array<{
+    name: string;
+  }>;
+  if (columns.some((column) => column.name === name)) {
+    return;
+  }
+  sqlite.exec(`ALTER TABLE device_config ADD COLUMN ${name} ${definition}`);
+}
+
 export function migratePosDb(sqlite: Database.Database): void {
   sqlite.transaction(() => {
     sqlite.exec(MIGRATION_SQL);
+    addColumn(sqlite, 'device_code', 'TEXT');
+    addColumn(sqlite, 'operator_email', 'TEXT');
+    addColumn(sqlite, 'emitter_tax_id', 'TEXT');
   })();
 }

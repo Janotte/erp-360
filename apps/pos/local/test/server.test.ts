@@ -61,6 +61,9 @@ test('serves health, masked config and vault routes with inject', async () => {
   assert.deepEqual(config.json(), {
     cloudBaseUrl: 'https://erp.example.com',
     deviceId: 'caixa-01',
+    deviceCode: null,
+    operatorEmail: null,
+    emitterTaxId: null,
     accessToken: 'toke…alue',
     series: 1,
     updatedAt: config.json().updatedAt,

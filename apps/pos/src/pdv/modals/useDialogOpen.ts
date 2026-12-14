@@ -24,15 +24,17 @@ export function useDialogOpen(
     if (open && !dialog.open) {
       dialog.showModal();
     } else if (!open && dialog.open) {
+      // O evento `close` é assíncrono. A flag só pode cair no handler,
+      // senão a troca Menu → outro modal chama onClose e fecha os dois.
       suppressCloseRef.current = true;
       dialog.close();
-      suppressCloseRef.current = false;
     }
   }, [dialogRef, open]);
 
   return {
     onDialogClose: () => {
       if (suppressCloseRef.current) {
+        suppressCloseRef.current = false;
         return;
       }
       onCloseRef.current();

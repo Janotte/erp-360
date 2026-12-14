@@ -24,6 +24,9 @@ export type HealthStatus = {
 export type DeviceConfig = {
   cloudBaseUrl: string;
   deviceId: string;
+  deviceCode: string | null;
+  operatorEmail: string | null;
+  emitterTaxId: string | null;
   accessToken: string;
   series: number;
   updatedAt: string;

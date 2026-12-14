@@ -40,7 +40,7 @@ const OPTIONS: {
   {
     id: "settings",
     label: "Configuração / A1",
-    hint: "Nuvem, dispositivo e certificado",
+    hint: "Usuário, código do caixa e certificado",
   },
 ];
 

@@ -1,7 +1,7 @@
 type PdvHeaderProps = {
   storeLabel: string;
   health: "checking" | "online" | "offline";
-  deviceId: string | null;
+  deviceCode: string | null;
   series: number | null;
   clock: string;
   outboxPending?: number;
@@ -11,7 +11,7 @@ type PdvHeaderProps = {
 export function PdvHeader({
   storeLabel,
   health,
-  deviceId,
+  deviceCode,
   series,
   clock,
   outboxPending = 0,
@@ -32,8 +32,8 @@ export function PdvHeader({
         : "Verificando";
 
   const caixaLabel =
-    deviceId != null && deviceId.length > 0
-      ? `Caixa ${deviceId}`
+    deviceCode != null && deviceCode.length > 0
+      ? `Caixa ${deviceCode}`
       : "Caixa —";
 
   const serieLabel =
