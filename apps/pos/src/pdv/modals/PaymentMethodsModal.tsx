@@ -53,7 +53,7 @@ const TPAG_OPTIONS = [
   { value: "99", label: "99 — Outros" },
 ];
 
-function loadMethods(): PosPaymentMethod[] {
+export function loadPosPaymentMethods(): PosPaymentMethod[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
@@ -98,14 +98,14 @@ export function PaymentMethodsModal({
     open,
     onClose,
   );
-  const [rows, setRows] = useState<PosPaymentMethod[]>(() => loadMethods());
+  const [rows, setRows] = useState<PosPaymentMethod[]>(() => loadPosPaymentMethods());
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       return;
     }
-    setRows(loadMethods());
+    setRows(loadPosPaymentMethods());
     setMessage(null);
   }, [open]);
 

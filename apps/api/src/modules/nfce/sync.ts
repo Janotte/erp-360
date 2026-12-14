@@ -19,6 +19,7 @@ import { z } from 'zod';
 
 import { db } from '../../db/index.ts';
 import { findPgError, uniqueViolation } from '../../lib/postgres-errors.ts';
+import { createNfceReceivables } from './receivable.ts';
 
 const saleSchema = z.object({
   localSaleId: z.string().min(1).max(64),
@@ -46,6 +47,8 @@ const saleSchema = z.object({
         paymentMethodId: z.string().uuid().optional(),
         meansCode: z.string().regex(/^[0-9]{2}$/),
         amount: z.number().int().positive(),
+        generateReceivable: z.boolean().optional().default(false),
+        dueDays: z.number().int().min(0).max(365).optional().default(0),
       }),
     )
     .min(1),
@@ -400,6 +403,14 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
               amount: payment.amount,
             })),
           );
+
+          await createNfceReceivables(tx, {
+            tenantId,
+            occurredOn: sale.occurredOn,
+            series: device.series,
+            number: sale.number,
+            payments: sale.payments,
+          });
 
           for (const [itemId, balance] of stock) {
             await tx

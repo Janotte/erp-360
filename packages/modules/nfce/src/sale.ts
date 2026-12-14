@@ -15,6 +15,10 @@ export type NfceSalePaymentDraft = {
   paymentMethodId?: string;
   meansCode: string; // tPag 2 dígitos
   amount: number; // centavos
+  /** Quando verdadeiro, a sincronização gera um título a receber. */
+  generateReceivable?: boolean;
+  /** Dias somados à data da venda para o vencimento. */
+  dueDays?: number;
 };
 
 export type NfceSaleDraft = {

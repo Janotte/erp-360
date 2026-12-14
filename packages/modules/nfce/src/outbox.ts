@@ -26,6 +26,12 @@ export function toNfceSyncSalePayload(input: {
       ...(payment.paymentMethodId ? { paymentMethodId: payment.paymentMethodId } : {}),
       meansCode: payment.meansCode,
       amount: payment.amount,
+      ...(payment.generateReceivable
+        ? {
+            generateReceivable: true,
+            dueDays: payment.dueDays ?? 0,
+          }
+        : {}),
     })),
   };
 }

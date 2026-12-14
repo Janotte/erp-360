@@ -91,3 +91,54 @@ test("buildSignAndQueueBody com desconto igual ao total zera pagamento", () => {
   assert.equal(body.discountAmount, 300);
   assert.deepEqual(body.payments, [{ meansCode: "01", amount: 0 }]);
 });
+
+test("buildSignAndQueueBody envia gerar receber e os dias da forma", () => {
+  const body = buildSignAndQueueBody({
+    lines: [sampleLine],
+    method: "card",
+    cnpj: "12345678000195",
+    localSaleId: "sale-receivable",
+    occurredOn: "2026-12-11",
+    paymentMethods: [
+      {
+        id: "card",
+        active: true,
+        means: "03",
+        generateReceivable: true,
+        days: 30,
+        shortcut: "F9",
+      },
+    ],
+  });
+
+  assert.deepEqual(body.payments, [
+    {
+      meansCode: "03",
+      amount: 300,
+      generateReceivable: true,
+      dueDays: 30,
+    },
+  ]);
+});
+
+test("forma inativa não gera receber", () => {
+  const body = buildSignAndQueueBody({
+    lines: [sampleLine],
+    method: "pix",
+    cnpj: "12345678000195",
+    localSaleId: "sale-inactive",
+    occurredOn: "2026-12-11",
+    paymentMethods: [
+      {
+        id: "pix",
+        active: false,
+        means: "20",
+        generateReceivable: true,
+        days: 10,
+        shortcut: "F6",
+      },
+    ],
+  });
+
+  assert.deepEqual(body.payments, [{ meansCode: "20", amount: 300 }]);
+});

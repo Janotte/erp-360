@@ -207,6 +207,8 @@ export type SignAndQueueSalePayment = {
   paymentMethodId?: string;
   meansCode: string;
   amount: number;
+  generateReceivable?: boolean;
+  dueDays?: number;
 };
 
 export type SignAndQueueSaleBody = {

@@ -36,6 +36,54 @@ export function meansCodeForCloseMethod(method: PdvCloseMethod): string {
   }
 }
 
+export type ClosePaymentMethod = {
+  id: string;
+  active: boolean;
+  means: string;
+  generateReceivable: boolean;
+  days: number;
+  shortcut: string;
+};
+
+const CLOSE_SHORTCUT: Record<PdvCloseMethod, string> = {
+  pix: "F6",
+  cash: "F7",
+  card: "F9",
+  default: "F3",
+};
+
+export function paymentForCloseMethod(
+  method: PdvCloseMethod,
+  methods: ClosePaymentMethod[] = [],
+): { meansCode: string; generateReceivable: boolean; dueDays: number } {
+  const shortcut = CLOSE_SHORTCUT[method];
+  const match =
+    methods.find(
+      (row) => row.active && row.shortcut.trim().toUpperCase() === shortcut,
+    ) ?? methods.find((row) => row.active && row.id === method);
+
+  if (!match) {
+    return {
+      meansCode: meansCodeForCloseMethod(method),
+      generateReceivable: false,
+      dueDays: 0,
+    };
+  }
+
+  const days = Number.isFinite(match.days)
+    ? Math.min(365, Math.max(0, Math.trunc(match.days)))
+    : 0;
+  const means = /^[0-9]{2}$/.test(match.means)
+    ? match.means
+    : meansCodeForCloseMethod(method);
+
+  return {
+    meansCode: means,
+    generateReceivable: match.generateReceivable,
+    dueDays: days,
+  };
+}
+
 export function todayOccurredOn(date = new Date()): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -57,6 +105,7 @@ export function buildSignAndQueueBody(input: {
   discountAmount?: number;
   localSaleId?: string;
   occurredOn?: string;
+  paymentMethods?: ClosePaymentMethod[];
 }): SignAndQueueSaleBody {
   const { totalCents } = cartTotals(input.lines);
   const discountAmount = Math.min(
@@ -65,7 +114,7 @@ export function buildSignAndQueueBody(input: {
   );
   const paymentAmount = totalCents - discountAmount;
   const cnpj = digitsOnly(input.cnpj);
-  const meansCode = meansCodeForCloseMethod(input.method);
+  const payment = paymentForCloseMethod(input.method, input.paymentMethods);
 
   return {
     localSaleId: input.localSaleId ?? newLocalSaleId(),
@@ -89,7 +138,15 @@ export function buildSignAndQueueBody(input: {
         totalAmount,
       };
     }),
-    payments: [{ meansCode, amount: paymentAmount }],
+    payments: [
+      {
+        meansCode: payment.meansCode,
+        amount: paymentAmount,
+        ...(payment.generateReceivable
+          ? { generateReceivable: true, dueDays: payment.dueDays }
+          : {}),
+      },
+    ],
     discountAmount,
     cUf: HOMOLOG_CUF,
   };

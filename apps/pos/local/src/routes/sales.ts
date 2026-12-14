@@ -39,6 +39,8 @@ const paymentSchema = z.object({
   meansCode: z.string().regex(/^[0-9]{2}$/),
   /** 0 permitido (desconto igual ao total dos itens). */
   amount: z.number().int().nonnegative(),
+  generateReceivable: z.boolean().optional(),
+  dueDays: z.number().int().min(0).max(365).optional(),
 });
 
 const saleBodySchema = z.object({

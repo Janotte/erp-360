@@ -25,7 +25,10 @@ import {
   RemoveLineModal,
   type RemovalLine,
 } from "./modals/RemoveLineModal";
-import { PaymentMethodsModal } from "./modals/PaymentMethodsModal";
+import {
+  loadPosPaymentMethods,
+  PaymentMethodsModal,
+} from "./modals/PaymentMethodsModal";
 import { SettingsModal } from "./modals/SettingsModal";
 import { SupplyModal } from "./modals/SupplyModal";
 import { WithdrawModal } from "./modals/WithdrawModal";
@@ -520,6 +523,7 @@ export function PdvApp() {
       method,
       cnpj: status.taxId,
       discountAmount: effectiveDiscountCents,
+      paymentMethods: loadPosPaymentMethods(),
     });
 
     try {

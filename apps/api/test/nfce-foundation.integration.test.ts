@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { catalogItems, measures } from '@erp-360/mod-catalog';
+import { receivables } from '@erp-360/mod-financial';
 import { stockBalances, stockMovements } from '@erp-360/mod-inbound';
+import { persons } from '@erp-360/mod-persons';
 import {
   nfceCashMovements,
   nfceDevices,
@@ -101,6 +103,7 @@ describe('fundação NFC-e', { concurrency: false }, () => {
 
   after(async () => {
     if (tenantId) {
+      await db.delete(receivables).where(eq(receivables.tenantId, tenantId));
       await db.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId));
       await db
         .delete(nfceStockDivergences)
@@ -130,11 +133,18 @@ describe('fundação NFC-e', { concurrency: false }, () => {
     series = '001',
     number = 1,
     quantity = 3,
+    payments,
   }: {
     localSaleId?: string;
     series?: string;
     number?: number;
     quantity?: number;
+    payments?: Array<{
+      meansCode: string;
+      amount: number;
+      generateReceivable?: boolean;
+      dueDays?: number;
+    }>;
   } = {}) {
     return {
       deviceId,
@@ -156,7 +166,7 @@ describe('fundação NFC-e', { concurrency: false }, () => {
               totalAmount: quantity * 1_000,
             },
           ],
-          payments: [{ meansCode: '01', amount: quantity * 1_000 }],
+          payments: payments ?? [{ meansCode: '01', amount: quantity * 1_000 }],
         },
       ],
       cashMovements: [],
@@ -486,6 +496,71 @@ describe('fundação NFC-e', { concurrency: false }, () => {
         ),
       );
     assert.equal(divergence?.quantityShort, '2.0000');
+  });
+
+  it('gera receber com vencimento somado aos dias da forma', async () => {
+    const payload = salePayload({
+      localSaleId: 'venda-receber',
+      number: 4,
+      quantity: 1,
+      payments: [
+        {
+          meansCode: '03',
+          amount: 1_000,
+          generateReceivable: true,
+          dueDays: 30,
+        },
+      ],
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload,
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as SyncResponse;
+    assert.equal(body.sales[0]?.status, 'accepted');
+
+    const titles = await db
+      .select({
+        description: receivables.description,
+        issueOn: receivables.issueOn,
+        dueOn: receivables.dueOn,
+        installmentAmount: receivables.installmentAmount,
+        status: receivables.status,
+        documentNumber: receivables.documentNumber,
+        debtorName: persons.name,
+      })
+      .from(receivables)
+      .innerJoin(persons, eq(persons.id, receivables.debtorId))
+      .where(eq(receivables.tenantId, tenantId));
+
+    assert.equal(titles.length, 1);
+    assert.equal(titles[0]?.issueOn, '2026-12-11');
+    assert.equal(titles[0]?.dueOn, '2027-01-10');
+    assert.equal(titles[0]?.installmentAmount, 1_000);
+    assert.equal(titles[0]?.status, 'pendente');
+    assert.equal(titles[0]?.documentNumber, 'NFC-e 001/4');
+    assert.equal(titles[0]?.debtorName, 'Consumidor Final');
+    assert.match(titles[0]?.description ?? '', /NFC-e série 001 nº 4/);
+
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload,
+    });
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal((replay.json() as SyncResponse).sales[0]?.status, 'duplicate');
+
+    const afterReplay = await db
+      .select({ id: receivables.id })
+      .from(receivables)
+      .where(eq(receivables.tenantId, tenantId));
+    assert.equal(afterReplay.length, 1);
   });
 
   it('aceita suprimento e trata o replay como duplicado', async () => {
