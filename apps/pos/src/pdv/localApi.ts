@@ -132,6 +132,7 @@ export type SyncPushResult = {
   sent: number;
   synced: number;
   errors: number;
+  reasons: string[];
 };
 
 export async function syncPush(): Promise<SyncPushResult> {

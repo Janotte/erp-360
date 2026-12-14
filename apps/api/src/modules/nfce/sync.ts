@@ -71,6 +71,17 @@ type StockDivergenceResult = {
   quantityShort: string;
 };
 
+function sameSeries(left: string, right: string): boolean {
+  const normalize = (value: string) => {
+    const digits = value.replace(/\D/g, '');
+    if (!/^[0-9]{1,3}$/.test(digits)) return null;
+    return String(Number(digits));
+  };
+  const normalizedLeft = normalize(left);
+  const normalizedRight = normalize(right);
+  return normalizedLeft != null && normalizedLeft === normalizedRight;
+}
+
 type SaleResult = {
   localSaleId: string;
   status: 'accepted' | 'duplicate' | 'rejected';
@@ -153,7 +164,7 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
             return { status: 'duplicate' as const, documentId: existing.id };
           }
 
-          if (sale.series !== device.series) {
+          if (!sameSeries(sale.series, device.series)) {
             throw new SyncRejection(
               'A série da venda não corresponde à série do dispositivo.',
             );
@@ -170,7 +181,7 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
               and(
                 eq(nfceNumberRanges.tenantId, tenantId),
                 eq(nfceNumberRanges.deviceId, deviceId),
-                eq(nfceNumberRanges.series, sale.series),
+                eq(nfceNumberRanges.series, device.series),
                 lte(nfceNumberRanges.startNumber, sale.number),
                 gte(nfceNumberRanges.endNumber, sale.number),
               ),
@@ -217,7 +228,7 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
               tenantId,
               deviceId,
               localSaleId: sale.localSaleId,
-              series: sale.series,
+              series: device.series,
               number: sale.number,
               status: 'accepted',
               occurredOn: sale.occurredOn,

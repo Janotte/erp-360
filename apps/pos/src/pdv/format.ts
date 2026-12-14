@@ -6,6 +6,11 @@ export function formatMoney(cents: number): string {
   });
 }
 
+/** Série NFC-e com 3 dígitos, como em Configurações → NFC-e. */
+export function formatSeries(series: number): string {
+  return String(series).padStart(3, "0");
+}
+
 /** Quantidade com 3 casas decimais (como no mock). */
 export function formatQty(value: number): string {
   return value.toLocaleString("pt-BR", {

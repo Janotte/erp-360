@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq, or } from 'drizzle-orm';
 
 import {
   cloudFetch,
@@ -29,15 +29,16 @@ type SyncResult = {
 export async function pushOutbox(
   db: PosDatabase,
   fetchImpl: CloudFetch = fetch,
-): Promise<{ sent: number; synced: number; errors: number }> {
+): Promise<{ sent: number; synced: number; errors: number; reasons: string[] }> {
   const config = loadDeviceConfig(db);
   const pending = db
     .select()
     .from(outbox)
-    .where(eq(outbox.status, 'pending'))
+    .where(or(eq(outbox.status, 'pending'), eq(outbox.status, 'error')))
+    .orderBy(asc(outbox.updatedAt))
     .all();
   if (pending.length === 0) {
-    return { sent: 0, synced: 0, errors: 0 };
+    return { sent: 0, synced: 0, errors: 0, reasons: [] };
   }
 
   const sales = pending
@@ -87,6 +88,7 @@ export async function pushOutbox(
   const now = new Date().toISOString();
   let synced = 0;
   let errors = 0;
+  const reasons: string[] = [];
 
   db.transaction((tx) => {
     for (const entry of pending) {
@@ -126,9 +128,17 @@ export async function pushOutbox(
       }
 
       if (accepted) synced += 1;
-      else errors += 1;
+      else {
+        errors += 1;
+        if (reason) reasons.push(reason);
+      }
     }
   });
 
-  return { sent: pending.length, synced, errors };
+  return {
+    sent: pending.length,
+    synced,
+    errors,
+    reasons: [...new Set(reasons)],
+  };
 }

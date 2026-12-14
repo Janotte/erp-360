@@ -1,3 +1,5 @@
+import { formatSeries } from "./format";
+
 type PdvHeaderProps = {
   storeLabel: string;
   health: "checking" | "online" | "offline";
@@ -37,7 +39,7 @@ export function PdvHeader({
       : "Caixa —";
 
   const serieLabel =
-    series != null ? `Série ${series}` : "Série —";
+    series != null ? `Série ${formatSeries(series)}` : "Série —";
 
   const outboxLabel =
     outboxErrors > 0

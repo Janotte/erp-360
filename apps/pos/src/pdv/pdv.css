@@ -415,6 +415,10 @@ button:disabled {
   background: white;
 }
 
+.pdv-dialog__field input[readonly] {
+  background: #f1f5f9;
+}
+
 .pdv-dialog__field textarea {
   resize: vertical;
   min-height: 80px;

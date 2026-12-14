@@ -211,6 +211,27 @@ describe('fundação NFC-e', { concurrency: false }, () => {
     );
   });
 
+  it('trata a série 1 como a série 001 do dispositivo', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload: salePayload({
+        localSaleId: 'venda-serie-sem-zeros',
+        series: '1',
+        number: 9_999,
+      }),
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json() as SyncResponse;
+    assert.equal(body.sales[0]?.status, 'rejected');
+    assert.match(
+      body.sales[0]?.reason ?? '',
+      /não pertence a uma faixa aberta/,
+    );
+  });
+
   it('rejeita venda cujo número não seja o próximo da faixa', async () => {
     const response = await app.inject({
       method: 'POST',

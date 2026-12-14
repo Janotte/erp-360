@@ -186,7 +186,7 @@ test('push sends pending sales and marks accepted rows as synced', async () => {
     sales: [sale],
     cashMovements: [],
   });
-  assert.deepEqual(result, { sent: 1, synced: 1, errors: 0 });
+  assert.deepEqual(result, { sent: 1, synced: 1, errors: 0, reasons: [] });
   assert.equal(
     connection.db.select().from(outbox).where(eq(outbox.id, 'outbox-1')).get()?.status,
     'done',
@@ -198,6 +198,60 @@ test('push sends pending sales and marks accepted rows as synced', async () => {
       .where(eq(localSales.localSaleId, 'sale-1'))
       .get()?.status,
     'synced',
+  );
+  connection.close();
+});
+
+test('reenvia registro da outbox que já está em erro', async () => {
+  const connection = await createConnection();
+  const sale = {
+    localSaleId: 'sale-error',
+    series: '1',
+    number: 2,
+    occurredOn: '2026-12-11',
+    signedXml: '<NFe />',
+    discountAmount: 0,
+    items: [],
+    payments: [],
+  };
+  connection.db
+    .insert(localSales)
+    .values({
+      localSaleId: 'sale-error',
+      series: 1,
+      number: 2,
+      status: 'sync_error',
+      signedXml: '<NFe />',
+      payloadJson: JSON.stringify(sale),
+      createdAt: '2026-12-11T18:00:00.000Z',
+      lastError: 'A série da venda não corresponde à série do dispositivo.',
+    })
+    .run();
+  connection.db
+    .insert(outbox)
+    .values({
+      id: 'outbox-error',
+      kind: 'sale',
+      localId: 'sale-error',
+      bodyJson: JSON.stringify(sale),
+      status: 'error',
+      attempts: 1,
+      updatedAt: '2026-12-11T18:05:00.000Z',
+    })
+    .run();
+  const fakeFetch: typeof fetch = async () =>
+    Response.json({
+      sales: [{ localSaleId: 'sale-error', status: 'accepted' }],
+      cashMovements: [],
+    });
+
+  const result = await pushOutbox(connection.db, fakeFetch);
+
+  assert.deepEqual(result, { sent: 1, synced: 1, errors: 0, reasons: [] });
+  assert.equal(
+    connection.db.select().from(outbox).where(eq(outbox.id, 'outbox-error')).get()
+      ?.status,
+    'done',
   );
   connection.close();
 });

@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
+import { formatSeries } from "./pdv/format";
+
 const localBaseUrl = "http://127.0.0.1:47831";
 const defaultCloudUrl = "http://127.0.0.1:3000";
 
@@ -189,13 +191,21 @@ export function SettingsPanel({ embedded = false }: SettingsPanelProps) {
 
   function sync(direction: "pull" | "push") {
     void runAction(direction, async () => {
-      const result = await localRequest<Record<string, number | string>>(
-        `/sync/${direction}`,
-        { method: "POST" },
-      );
-      return direction === "pull"
-        ? `Snapshot atualizado: ${result.catalogItems ?? 0} itens, ${result.stockBalances ?? 0} saldos.`
-        : `Outbox enviado: ${result.synced ?? 0} sincronizados, ${result.errors ?? 0} erros.`;
+      const result = await localRequest<{
+        catalogItems?: number;
+        stockBalances?: number;
+        synced?: number;
+        errors?: number;
+        reasons?: string[];
+      }>(`/sync/${direction}`, { method: "POST" });
+      if (direction === "pull") {
+        return `Snapshot atualizado: ${result.catalogItems ?? 0} itens, ${result.stockBalances ?? 0} saldos.`;
+      }
+      const reasons = Array.isArray(result.reasons)
+        ? result.reasons.filter((reason) => typeof reason === "string")
+        : [];
+      const detail = reasons.length > 0 ? ` ${reasons.join(" ")}` : "";
+      return `Outbox enviado: ${result.synced ?? 0} sincronizados, ${result.errors ?? 0} erros.${detail}`;
     });
   }
 
@@ -250,13 +260,16 @@ export function SettingsPanel({ embedded = false }: SettingsPanelProps) {
           <h3>Acesso</h3>
           <p className="pdv-dialog__hint">
             O mesmo usuário do ERP e o código do caixa criado em Configurações
-            → NFC-e. A URL é a da API, http://127.0.0.1:3000, não a da tela.
+            → NFC-e. A série é a desse caixa. A URL é a da API,
+            http://127.0.0.1:3000, não a da tela.
           </p>
           {connected?.deviceCode ? (
             <p className="pdv-dialog__hint">
               Conectado: caixa {connected.deviceCode}
               {connected.operatorEmail ? ` · ${connected.operatorEmail}` : ""}
-              {connected.series ? ` · série ${connected.series}` : ""}
+              {connected.series
+                ? ` · série ${formatSeries(connected.series)}`
+                : ""}
             </p>
           ) : null}
           <label className="pdv-dialog__field">
@@ -279,17 +292,17 @@ export function SettingsPanel({ embedded = false }: SettingsPanelProps) {
               onChange={(event) => setEmail(event.target.value)}
             />
           </label>
+          <label className="pdv-dialog__field">
+            Senha
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
           <div className="pdv-settings__pair">
-            <label className="pdv-dialog__field">
-              Senha
-              <input
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
             <label className="pdv-dialog__field">
               Código do caixa
               <input
@@ -298,6 +311,17 @@ export function SettingsPanel({ embedded = false }: SettingsPanelProps) {
                 value={deviceCode}
                 onChange={(event) => setDeviceCode(event.target.value)}
                 placeholder="PDV-1"
+              />
+            </label>
+            <label className="pdv-dialog__field">
+              Série
+              <input
+                readOnly
+                value={
+                  connected?.series ? formatSeries(connected.series) : ""
+                }
+                placeholder="001"
+                aria-label="Série do caixa"
               />
             </label>
           </div>
