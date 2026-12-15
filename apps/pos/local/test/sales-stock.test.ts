@@ -147,11 +147,37 @@ function salePayload(quantity = 2) {
   };
 }
 
+async function openCashSession(server: {
+  inject: (options: {
+    method: string;
+    url: string;
+    payload: unknown;
+  }) => Promise<{ statusCode: number; body: string }>;
+}) {
+  const opened = await server.inject({
+    method: 'POST',
+    url: '/cash/sessions/open',
+    payload: {
+      openingAmountCents: 0,
+      operatorName: 'Operador',
+      issuer: {
+        name: 'Mercado',
+        taxId: '12345678000195',
+        ie: '',
+        addressLine: '',
+      },
+    },
+  });
+  assert.equal(opened.statusCode, 201, opened.body);
+}
+
 test('sign-and-queue debita estoque de item com tracksStock', async () => {
   const { connection, server } = await createFixture({
     tracksStock: true,
     stockQuantity: '10.0000',
   });
+
+  await openCashSession(server);
 
   const response = await server.inject({
     method: 'POST',
@@ -192,6 +218,8 @@ test('sign-and-queue com estoque insuficiente retorna 409 e não consome número
     tracksStock: true,
     stockQuantity: '1.0000',
   });
+
+  await openCashSession(server);
 
   const response = await server.inject({
     method: 'POST',
@@ -235,6 +263,8 @@ test('sign-and-queue com item !tracksStock não exige saldo e conclui a venda', 
     stockQuantity: null,
   });
 
+  await openCashSession(server);
+
   const response = await server.inject({
     method: 'POST',
     url: '/sales/sign-and-queue',
@@ -253,6 +283,32 @@ test('sign-and-queue com item !tracksStock não exige saldo e conclui a venda', 
   assert.equal(
     connection.db.select().from(stockBalances).where(eq(stockBalances.itemId, ITEM_ID)).get(),
     undefined,
+  );
+
+  await server.close();
+  connection.close();
+});
+
+test('venda em dinheiro sem caixa aberto não consome número nem estoque', async () => {
+  const { connection, server } = await createFixture({
+    tracksStock: true,
+    stockQuantity: '10.0000',
+  });
+
+  const response = await server.inject({
+    method: 'POST',
+    url: '/sales/sign-and-queue',
+    payload: salePayload(1),
+  });
+
+  assert.equal(response.statusCode, 409);
+  const body = response.json() as { error?: string };
+  assert.equal(body.error, 'cash_session_required');
+  assert.equal(connection.db.select().from(numberRanges).all()[0]?.nextNumber, 10);
+  assert.equal(
+    connection.db.select().from(stockBalances).where(eq(stockBalances.itemId, ITEM_ID)).get()
+      ?.quantity,
+    '10.0000',
   );
 
   await server.close();

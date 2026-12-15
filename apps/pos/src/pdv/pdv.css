@@ -497,6 +497,28 @@ button:disabled {
   font-size: 0.9rem;
 }
 
+.pdv-cash-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.pdv-cash-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid #dce3ed;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.pdv-cash-line span {
+  font-variant-numeric: tabular-nums;
+}
+
 .pdv-paf {
   display: grid;
   gap: 16px;

@@ -46,6 +46,8 @@ export type NfceSaleDraft = {
   items: NfceSaleItemDraft[];
   payments: NfceSalePaymentDraft[];
   discountAmount: number;
+  /** Sessão de caixa aberta no PDV, quando houver. */
+  localSessionId?: string;
   /** CSOSN padrão Simples (v1). */
   csosn?: string;
   cUf: string; // 2 dígitos IBGE UF

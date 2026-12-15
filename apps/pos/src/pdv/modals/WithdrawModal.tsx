@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { parseAmountToCents } from "../format";
 import { cashWithdraw } from "../localApi";
+import { openNonFiscalPreview } from "../nonFiscalReceipt";
+import { PaperWidthField } from "../PaperWidthField";
 import { useDialogOpen } from "./useDialogOpen";
 
 type WithdrawModalProps = {
@@ -23,16 +25,18 @@ export function WithdrawModal({
     onClose,
   );
   const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const stateRef = useRef({ amount, busy, onClose, onSuccess });
-  stateRef.current = { amount, busy, onClose, onSuccess };
+  const stateRef = useRef({ amount, reason, busy, onClose, onSuccess });
+  stateRef.current = { amount, reason, busy, onClose, onSuccess };
 
   useEffect(() => {
     if (!open) {
       return;
     }
     setAmount("");
+    setReason("");
     setError(null);
     setBusy(false);
     window.requestAnimationFrame(() => inputRef.current?.focus());
@@ -44,15 +48,31 @@ export function WithdrawModal({
       return;
     }
     const cents = parseAmountToCents(current.amount);
+    const motive = current.reason.trim();
     if (cents == null) {
       setError("Informe um valor válido maior que zero.");
+      return;
+    }
+    if (!motive) {
+      setError("Informe o motivo da sangria.");
       return;
     }
 
     setBusy(true);
     setError(null);
     try {
-      await cashWithdraw(cents);
+      const saved = await cashWithdraw(cents, motive);
+      try {
+        openNonFiscalPreview(saved.receipt);
+      } catch (printError) {
+        current.onSuccess(
+          printError instanceof Error
+            ? `Sangria registrada. ${printError.message}`
+            : "Sangria registrada.",
+        );
+        current.onClose();
+        return;
+      }
       current.onSuccess("Sangria registrada.");
       current.onClose();
     } catch (err) {
@@ -111,6 +131,18 @@ export function WithdrawModal({
           disabled={busy}
         />
       </label>
+
+      <label className="pdv-dialog__field">
+        Motivo
+        <input
+          type="text"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          placeholder="Excesso de numerário"
+          disabled={busy}
+        />
+      </label>
+      <PaperWidthField />
 
       {error ? <p className="pdv-dialog__error">{error}</p> : null}
 

@@ -19,6 +19,12 @@ import { z } from 'zod';
 
 import { db } from '../../db/index.ts';
 import { findPgError, uniqueViolation } from '../../lib/postgres-errors.ts';
+import {
+  ingestCashSessions,
+  ingestDocumentPrints,
+  ingestNonFiscalDocuments,
+  resolveCashSessionId,
+} from './cash-sync.ts';
 import { createNfceReceivables } from './receivable.ts';
 
 const saleSchema = z.object({
@@ -28,6 +34,7 @@ const saleSchema = z.object({
   occurredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   signedXml: z.string().min(1),
   discountAmount: z.number().int().nonnegative().default(0),
+  localSessionId: z.string().min(1).max(64).optional(),
   items: z
     .array(
       z.object({
@@ -59,12 +66,56 @@ const cashMovementSchema = z.object({
   type: z.enum(['supply', 'withdraw']),
   amount: z.number().int().positive(),
   occurredAt: z.string().datetime(),
+  localSessionId: z.string().min(1).max(64).optional(),
+  reason: z.string().max(255).optional(),
+  meansCode: z.string().regex(/^[0-9]{2}$/).optional(),
+});
+
+const issuerSchema = z.object({
+  name: z.string().min(1).max(120),
+  taxId: z.string().min(1).max(20),
+  ie: z.string().max(20),
+  addressLine: z.string().max(200),
+});
+
+const cashSessionSchema = z.object({
+  localSessionId: z.string().min(1).max(64),
+  number: z.number().int().positive(),
+  status: z.enum(['open', 'closed']),
+  operatorName: z.string().min(1).max(120),
+  openingAmount: z.number().int().nonnegative(),
+  openedAt: z.string().datetime(),
+  closedAt: z.string().datetime().nullable().optional(),
+  countedAmount: z.number().int().nonnegative().nullable().optional(),
+  differenceAmount: z.number().int().nullable().optional(),
+  reconciledAt: z.string().datetime().nullable().optional(),
+  issuer: issuerSchema,
+});
+
+const nonFiscalDocumentSchema = z.object({
+  localDocumentId: z.string().min(1).max(64),
+  localSessionId: z.string().min(1).max(64),
+  number: z.number().int().positive(),
+  kind: z.enum(['opening', 'supply', 'withdraw', 'reconciliation', 'closing']),
+  sourceLocalId: z.string().min(1).max(64).nullable().optional(),
+  issuedAt: z.string().datetime(),
+  payload: z.unknown(),
+});
+
+const documentPrintSchema = z.object({
+  localPrintId: z.string().min(1).max(64),
+  localDocumentId: z.string().min(1).max(64),
+  printedAt: z.string().datetime(),
+  copyNumber: z.number().int().positive(),
 });
 
 const syncBody = z.object({
   deviceId: z.string().uuid(),
   sales: z.array(saleSchema).default([]),
   cashMovements: z.array(cashMovementSchema).default([]),
+  sessions: z.array(cashSessionSchema).default([]),
+  nonFiscalDocuments: z.array(nonFiscalDocumentSchema).default([]),
+  documentPrints: z.array(documentPrintSchema).default([]),
 });
 
 type StockDivergenceResult = {
@@ -148,6 +199,13 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
       throw error;
     }
 
+    const sessions = await ingestCashSessions(
+      db,
+      tenantId,
+      deviceId,
+      request.body.sessions,
+    );
+
     const sales: SaleResult[] = [];
     for (const sale of request.body.sales) {
       try {
@@ -225,6 +283,12 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
             (total, item) => total + item.totalAmount,
             0,
           );
+          const sessionId = await resolveCashSessionId(
+            tx,
+            tenantId,
+            deviceId,
+            sale.localSessionId,
+          );
           const [document] = await tx
             .insert(nfceDocuments)
             .values({
@@ -238,6 +302,8 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
               signedXml: sale.signedXml,
               totalAmount,
               discountAmount: sale.discountAmount,
+              sessionId,
+              localSessionId: sale.localSessionId ?? null,
             })
             .onConflictDoNothing({
               target: [
@@ -533,6 +599,9 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
     const cashMovements: CashMovementResult[] = [];
     for (const movement of request.body.cashMovements) {
       try {
+        const sessionId = await db.transaction(async (tx) =>
+          resolveCashSessionId(tx, tenantId, deviceId, movement.localSessionId),
+        );
         const [saved] = await db
           .insert(nfceCashMovements)
           .values({
@@ -542,6 +611,10 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
             type: movement.type,
             amount: movement.amount,
             occurredAt: new Date(movement.occurredAt),
+            sessionId,
+            localSessionId: movement.localSessionId ?? null,
+            reason: movement.reason ?? null,
+            meansCode: movement.meansCode ?? null,
           })
           .onConflictDoNothing({
             target: [
@@ -569,6 +642,19 @@ export const nfceSyncRoutes: FastifyPluginAsyncZod = async (fastify) => {
       }
     }
 
-    return { sales, cashMovements };
+    const nonFiscalDocuments = await ingestNonFiscalDocuments(
+      db,
+      tenantId,
+      deviceId,
+      request.body.nonFiscalDocuments,
+    );
+    const documentPrints = await ingestDocumentPrints(
+      db,
+      tenantId,
+      deviceId,
+      request.body.documentPrints,
+    );
+
+    return { sales, cashMovements, sessions, nonFiscalDocuments, documentPrints };
   });
 };

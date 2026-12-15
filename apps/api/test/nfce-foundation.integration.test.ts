@@ -7,7 +7,10 @@ import { stockBalances, stockMovements } from '@erp-360/mod-inbound';
 import { persons } from '@erp-360/mod-persons';
 import {
   nfceCashMovements,
+  nfceCashSessions,
   nfceDevices,
+  nfceDocumentPrints,
+  nfceNonFiscalDocuments,
   nfceDocumentItems,
   nfceDocumentPayments,
   nfceDocuments,
@@ -103,6 +106,10 @@ describe('fundação NFC-e', { concurrency: false }, () => {
 
   after(async () => {
     if (tenantId) {
+      await db.delete(nfceDocumentPrints).where(eq(nfceDocumentPrints.tenantId, tenantId));
+      await db
+        .delete(nfceNonFiscalDocuments)
+        .where(eq(nfceNonFiscalDocuments.tenantId, tenantId));
       await db.delete(receivables).where(eq(receivables.tenantId, tenantId));
       await db.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId));
       await db
@@ -114,6 +121,7 @@ describe('fundação NFC-e', { concurrency: false }, () => {
       await db.delete(nfceDocumentItems).where(eq(nfceDocumentItems.tenantId, tenantId));
       await db.delete(nfceDocuments).where(eq(nfceDocuments.tenantId, tenantId));
       await db.delete(nfceCashMovements).where(eq(nfceCashMovements.tenantId, tenantId));
+      await db.delete(nfceCashSessions).where(eq(nfceCashSessions.tenantId, tenantId));
       await db.delete(nfceNumberRanges).where(eq(nfceNumberRanges.tenantId, tenantId));
       await db.delete(nfceDevices).where(eq(nfceDevices.tenantId, tenantId));
       await db.delete(stockBalances).where(eq(stockBalances.tenantId, tenantId));
@@ -603,5 +611,155 @@ describe('fundação NFC-e', { concurrency: false }, () => {
       .from(nfceCashMovements)
       .where(eq(nfceCashMovements.tenantId, tenantId));
     assert.equal(movements.length, 1);
+  });
+
+  it('sincroniza a sessão e a reimpressão sem abrir outro comprovante', async () => {
+    const issuer = {
+      name: 'EMPRESA',
+      taxId: '12345678000195',
+      ie: 'ISENTO',
+      addressLine: 'Rua 1',
+    };
+    const payload = {
+      deviceId,
+      sales: [],
+      cashMovements: [
+        {
+          localMovementId: 'movimento-sessao-1',
+          type: 'supply' as const,
+          amount: 2_000,
+          occurredAt: '2026-12-14T15:05:00.000Z',
+          localSessionId: 'sessao-local-1',
+          reason: 'Reforço de troco',
+          meansCode: '01',
+        },
+      ],
+      sessions: [
+        {
+          localSessionId: 'sessao-local-1',
+          number: 1,
+          status: 'open' as const,
+          operatorName: 'Maria',
+          openingAmount: 1_000,
+          openedAt: '2026-12-14T15:00:00.000Z',
+          closedAt: null,
+          countedAmount: null,
+          differenceAmount: null,
+          reconciledAt: null,
+          issuer,
+        },
+      ],
+      nonFiscalDocuments: [
+        {
+          localDocumentId: 'doc-local-1',
+          localSessionId: 'sessao-local-1',
+          number: 1,
+          kind: 'opening' as const,
+          sourceLocalId: 'sessao-local-1',
+          issuedAt: '2026-12-14T15:00:00.000Z',
+          payload: { title: 'ABERTURA DE CAIXA' },
+        },
+      ],
+      documentPrints: [
+        {
+          localPrintId: 'print-local-1',
+          localDocumentId: 'doc-local-1',
+          printedAt: '2026-12-14T15:00:01.000Z',
+          copyNumber: 1,
+        },
+      ],
+    };
+
+    const accepted = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload,
+    });
+    assert.equal(accepted.statusCode, 200, accepted.body);
+    const acceptedBody = accepted.json() as {
+      sessions: Array<{ status: string }>;
+      nonFiscalDocuments: Array<{ status: string }>;
+      documentPrints: Array<{ status: string }>;
+      cashMovements: Array<{ status: string }>;
+    };
+    assert.equal(acceptedBody.sessions[0]?.status, 'accepted');
+    assert.equal(acceptedBody.nonFiscalDocuments[0]?.status, 'accepted');
+    assert.equal(acceptedBody.documentPrints[0]?.status, 'accepted');
+    assert.equal(acceptedBody.cashMovements[0]?.status, 'accepted');
+
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload,
+    });
+    assert.equal(replay.statusCode, 200, replay.body);
+    const replayBody = replay.json() as typeof acceptedBody;
+    assert.equal(replayBody.sessions[0]?.status, 'duplicate');
+    assert.equal(replayBody.nonFiscalDocuments[0]?.status, 'duplicate');
+    assert.equal(replayBody.documentPrints[0]?.status, 'duplicate');
+
+    const closed = await app.inject({
+      method: 'POST',
+      url: '/nfce/sync',
+      headers: headers(),
+      payload: {
+        ...payload,
+        cashMovements: [],
+        nonFiscalDocuments: [],
+        documentPrints: [
+          {
+            localPrintId: 'print-local-2',
+            localDocumentId: 'doc-local-1',
+            printedAt: '2026-12-14T18:00:00.000Z',
+            copyNumber: 2,
+          },
+        ],
+        sessions: [
+          {
+            ...payload.sessions[0],
+            status: 'closed',
+            closedAt: '2026-12-14T18:00:00.000Z',
+            countedAmount: 3_000,
+            differenceAmount: 0,
+            reconciledAt: '2026-12-14T17:50:00.000Z',
+          },
+        ],
+      },
+    });
+    assert.equal(closed.statusCode, 200, closed.body);
+    const closedBody = closed.json() as typeof acceptedBody;
+    assert.equal(closedBody.sessions[0]?.status, 'accepted');
+    assert.equal(closedBody.documentPrints[0]?.status, 'accepted');
+
+    const sessions = await db
+      .select({
+        status: nfceCashSessions.status,
+        countedAmount: nfceCashSessions.countedAmount,
+      })
+      .from(nfceCashSessions)
+      .where(eq(nfceCashSessions.tenantId, tenantId));
+    assert.equal(sessions.length, 1);
+    assert.equal(sessions[0]?.status, 'closed');
+    assert.equal(sessions[0]?.countedAmount, 3_000);
+
+    const documents = await db
+      .select({ id: nfceNonFiscalDocuments.id })
+      .from(nfceNonFiscalDocuments)
+      .where(eq(nfceNonFiscalDocuments.tenantId, tenantId));
+    assert.equal(documents.length, 1);
+
+    const prints = await db
+      .select({ id: nfceDocumentPrints.id })
+      .from(nfceDocumentPrints)
+      .where(eq(nfceDocumentPrints.tenantId, tenantId));
+    assert.equal(prints.length, 2);
+
+    const [movement] = await db
+      .select({ sessionId: nfceCashMovements.sessionId })
+      .from(nfceCashMovements)
+      .where(eq(nfceCashMovements.localMovementId, 'movimento-sessao-1'));
+    assert.ok(movement?.sessionId);
   });
 });

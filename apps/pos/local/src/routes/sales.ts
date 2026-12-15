@@ -12,6 +12,10 @@ import { and, asc, eq, lte } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import {
+  CashSessionError,
+  findOpenCashSession,
+} from '../cash/session.js';
 import { loadDeviceConfig } from '../cloud.js';
 import type { PosDatabase } from '../db/client.js';
 import { localSales, numberRanges, outbox } from '../db/schema.js';
@@ -91,6 +95,17 @@ export function registerSalesRoutes(
     const signing = loadSigningMaterial(db, vaultSecret);
     try {
       const saved = db.transaction((tx) => {
+        const openSession = findOpenCashSession(tx);
+        const receivesCash = parsed.data.payments.some(
+          (payment) => payment.meansCode === '01',
+        );
+        if (receivesCash && !openSession) {
+          throw new CashSessionError(
+            'cash_session_required',
+            'Abra o caixa antes de receber em dinheiro.',
+          );
+        }
+
         applyLocalStockOut(tx, parsed.data.items);
 
         const range = tx
@@ -112,6 +127,9 @@ export function registerSalesRoutes(
           series: String(config.series),
           number: range.nextNumber,
           cNf,
+          ...(openSession
+            ? { localSessionId: openSession.localSessionId }
+            : {}),
         };
         const accessKey = buildNfceAccessKey({
           cUf: draft.cUf,
@@ -152,6 +170,7 @@ export function registerSalesRoutes(
             status: 'signed_local',
             signedXml,
             payloadJson: JSON.stringify(localPayload),
+            localSessionId: openSession?.localSessionId ?? null,
             createdAt: now,
           })
           .run();
@@ -180,6 +199,12 @@ export function registerSalesRoutes(
     } catch (error) {
       if (error instanceof NoNumberRangeError) {
         return reply.code(409).send({ error: 'number_range_unavailable' });
+      }
+      if (error instanceof CashSessionError) {
+        return reply.code(409).send({
+          error: error.code,
+          message: error.message,
+        });
       }
       if (error instanceof InsufficientLocalStockError) {
         return reply.code(409).send({

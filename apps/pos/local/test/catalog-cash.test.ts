@@ -194,10 +194,41 @@ test('busca catálogo por q com saldo opcional e q vazio retorna lista vazia', a
 test('suprimento e sangria gravam movimento e outbox', async () => {
   const { connection, server } = await createServer();
 
+  const opened = await server.inject({
+    method: 'POST',
+    url: '/cash/sessions/open',
+    payload: {
+      openingAmountCents: 1000,
+      operatorName: 'Maria',
+      issuer: {
+        name: 'EMPRESA',
+        taxId: '12345678000195',
+        ie: 'ISENTO',
+        addressLine: 'Rua Teste, 100',
+      },
+    },
+  });
+  assert.equal(opened.statusCode, 201, opened.body);
+
+  const blocked = await server.inject({
+    method: 'POST',
+    url: '/cash/sessions/open',
+    payload: {
+      openingAmountCents: 0,
+      issuer: {
+        name: 'EMPRESA',
+        taxId: '12345678000195',
+        ie: '',
+        addressLine: '',
+      },
+    },
+  });
+  assert.equal(blocked.statusCode, 409);
+
   const supply = await server.inject({
     method: 'POST',
     url: '/cash/supply',
-    payload: { amountCents: 5000 },
+    payload: { amountCents: 5000, reason: 'Reforço de troco' },
   });
   assert.equal(supply.statusCode, 201);
   const supplyBody = supply.json() as {
@@ -216,7 +247,7 @@ test('suprimento e sangria gravam movimento e outbox', async () => {
   const withdraw = await server.inject({
     method: 'POST',
     url: '/cash/withdraw',
-    payload: { amountCents: 1500 },
+    payload: { amountCents: 1500, reason: 'Excesso de numerário' },
   });
   assert.equal(withdraw.statusCode, 201);
   const withdrawBody = withdraw.json() as {
@@ -249,22 +280,27 @@ test('suprimento e sangria gravam movimento e outbox', async () => {
     .from(outbox)
     .where(eq(outbox.status, 'pending'))
     .all();
-  assert.equal(pending.length, 2);
-  assert.deepEqual(
-    pending.map((row) => row.kind).sort(),
-    ['cash_supply', 'cash_withdraw'],
-  );
+  assert.ok(pending.some((row) => row.kind === 'cash_supply'));
+  assert.ok(pending.some((row) => row.kind === 'cash_withdraw'));
+  assert.ok(pending.some((row) => row.kind === 'cash_session'));
 
   const supplyOutbox = pending.find((row) => row.kind === 'cash_supply');
   assert.ok(supplyOutbox);
   assert.equal(supplyOutbox.localId, supplyBody.localMovementId);
-  assert.deepEqual(JSON.parse(supplyOutbox.bodyJson), {
-    localMovementId: supplyBody.localMovementId,
-    type: 'supply',
-    amount: 5000,
-    amountCents: 5000,
-    occurredAt: supplyBody.occurredAt,
-  });
+  const supplyPayload = JSON.parse(supplyOutbox.bodyJson) as {
+    localMovementId: string;
+    type: string;
+    amount: number;
+    reason: string;
+    meansCode: string;
+    localSessionId: string;
+  };
+  assert.equal(supplyPayload.localMovementId, supplyBody.localMovementId);
+  assert.equal(supplyPayload.type, 'supply');
+  assert.equal(supplyPayload.amount, 5000);
+  assert.equal(supplyPayload.reason, 'Reforço de troco');
+  assert.equal(supplyPayload.meansCode, '01');
+  assert.ok(supplyPayload.localSessionId);
 
   const invalid = await server.inject({
     method: 'POST',
@@ -318,6 +354,9 @@ test('lista movimentos de caixa por intervalo from/to', async () => {
       type: 'withdraw',
       amount: 300,
       occurredAt: '2026-12-11T12:00:00.000Z',
+      localSessionId: null,
+      reason: null,
+      meansCode: null,
       synced: false,
     },
   ]);

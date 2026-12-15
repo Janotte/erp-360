@@ -3,10 +3,14 @@ import { useRef } from "react";
 import { useDialogOpen } from "./useDialogOpen";
 
 export type MenuOption =
-  | "reprintDanfe"
+  | "openCash"
   | "supply"
   | "withdraw"
+  | "cashSummary"
+  | "reconcile"
   | "closeCash"
+  | "reprintReceipt"
+  | "reprintDanfe"
   | "paymentMethods"
   | "settings";
 
@@ -23,15 +27,23 @@ const OPTIONS: {
   hint: string;
   needsReprint?: boolean;
 }[] = [
+  { id: "openCash", label: "Abertura de caixa", hint: "Inicia a sessão e o fundo de troco" },
+  { id: "supply", label: "Suprimento de caixa", hint: "Entrada de numerário" },
+  { id: "withdraw", label: "Sangria de caixa", hint: "Retirada de numerário" },
+  { id: "cashSummary", label: "Resumo de caixa", hint: "Posição da sessão aberta" },
+  { id: "reconcile", label: "Conferência de caixa", hint: "Compara o dinheiro contado" },
+  { id: "closeCash", label: "Fechamento de caixa", hint: "Encerra a sessão conferida" },
+  {
+    id: "reprintReceipt",
+    label: "Reimprimir comprovante",
+    hint: "Nova via do mesmo comprovante",
+  },
   {
     id: "reprintDanfe",
     label: "Reimprimir última DANFE",
     hint: "Abre o cupom HTML da última NFC-e",
     needsReprint: true,
   },
-  { id: "supply", label: "Suprimento", hint: "Reforço de caixa" },
-  { id: "withdraw", label: "Sangria", hint: "Retirada de caixa" },
-  { id: "closeCash", label: "Fechamento", hint: "Resumo de movimentos" },
   {
     id: "paymentMethods",
     label: "Formas de pagamento",

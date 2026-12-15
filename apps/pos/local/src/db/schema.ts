@@ -48,6 +48,7 @@ export const localSales = sqliteTable('local_sales', {
   }).notNull(),
   signedXml: text('signed_xml'),
   payloadJson: text('payload_json').notNull(),
+  localSessionId: text('local_session_id'),
   createdAt: text('created_at').notNull(),
   syncedAt: text('synced_at'),
   lastError: text('last_error'),
@@ -56,7 +57,14 @@ export const localSales = sqliteTable('local_sales', {
 export const outbox = sqliteTable('outbox', {
   id: text('id').primaryKey(),
   kind: text('kind', {
-    enum: ['sale', 'cash_supply', 'cash_withdraw'],
+    enum: [
+      'sale',
+      'cash_supply',
+      'cash_withdraw',
+      'cash_session',
+      'non_fiscal_document',
+      'document_print',
+    ],
   }).notNull(),
   localId: text('local_id').notNull(),
   bodyJson: text('body_json').notNull(),
@@ -70,6 +78,46 @@ export const cashMovements = sqliteTable('cash_movements', {
   type: text('type').notNull(),
   amount: integer('amount').notNull(),
   occurredAt: text('occurred_at').notNull(),
+  localSessionId: text('local_session_id'),
+  reason: text('reason'),
+  meansCode: text('means_code'),
+  synced: integer('synced', { mode: 'boolean' }).notNull(),
+});
+
+export const cashSessions = sqliteTable('cash_sessions', {
+  localSessionId: text('local_session_id').primaryKey(),
+  number: integer('number').notNull(),
+  status: text('status', { enum: ['open', 'closed'] }).notNull(),
+  operatorName: text('operator_name').notNull(),
+  openingAmount: integer('opening_amount').notNull(),
+  openedAt: text('opened_at').notNull(),
+  closedAt: text('closed_at'),
+  countedAmount: integer('counted_amount'),
+  differenceAmount: integer('difference_amount'),
+  reconciledAt: text('reconciled_at'),
+  issuerJson: text('issuer_json').notNull(),
+  deviceCode: text('device_code'),
+  synced: integer('synced', { mode: 'boolean' }).notNull(),
+});
+
+export const nonFiscalDocuments = sqliteTable('non_fiscal_documents', {
+  localDocumentId: text('local_document_id').primaryKey(),
+  localSessionId: text('local_session_id').notNull(),
+  number: integer('number').notNull(),
+  kind: text('kind', {
+    enum: ['opening', 'supply', 'withdraw', 'reconciliation', 'closing'],
+  }).notNull(),
+  sourceLocalId: text('source_local_id'),
+  issuedAt: text('issued_at').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  synced: integer('synced', { mode: 'boolean' }).notNull(),
+});
+
+export const documentPrints = sqliteTable('document_prints', {
+  localPrintId: text('local_print_id').primaryKey(),
+  localDocumentId: text('local_document_id').notNull(),
+  printedAt: text('printed_at').notNull(),
+  copyNumber: integer('copy_number').notNull(),
   synced: integer('synced', { mode: 'boolean' }).notNull(),
 });
 

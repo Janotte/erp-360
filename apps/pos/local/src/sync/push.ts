@@ -9,7 +9,10 @@ import {
 import type { PosDatabase } from '../db/client.js';
 import {
   cashMovements,
+  cashSessions,
+  documentPrints,
   localSales,
+  nonFiscalDocuments,
   outbox,
 } from '../db/schema.js';
 
@@ -24,6 +27,26 @@ type SyncResult = {
     status: 'accepted' | 'duplicate' | 'rejected';
     reason?: string;
   }>;
+  sessions?: Array<{
+    localSessionId: string;
+    status: 'accepted' | 'duplicate' | 'rejected';
+    reason?: string;
+  }>;
+  nonFiscalDocuments?: Array<{
+    localDocumentId: string;
+    status: 'accepted' | 'duplicate' | 'rejected';
+    reason?: string;
+  }>;
+  documentPrints?: Array<{
+    localPrintId: string;
+    status: 'accepted' | 'duplicate' | 'rejected';
+    reason?: string;
+  }>;
+};
+
+type SyncEntryResult = {
+  status: 'accepted' | 'duplicate' | 'rejected';
+  reason?: string;
 };
 
 export async function pushOutbox(
@@ -45,7 +68,18 @@ export async function pushOutbox(
     .filter((entry) => entry.kind === 'sale')
     .map((entry) => JSON.parse(entry.bodyJson) as unknown);
   const movements = pending
-    .filter((entry) => entry.kind !== 'sale')
+    .filter(
+      (entry) => entry.kind === 'cash_supply' || entry.kind === 'cash_withdraw',
+    )
+    .map((entry) => JSON.parse(entry.bodyJson) as unknown);
+  const sessions = pending
+    .filter((entry) => entry.kind === 'cash_session')
+    .map((entry) => JSON.parse(entry.bodyJson) as unknown);
+  const nonFiscalDocumentsPayload = pending
+    .filter((entry) => entry.kind === 'non_fiscal_document')
+    .map((entry) => JSON.parse(entry.bodyJson) as unknown);
+  const documentPrintsPayload = pending
+    .filter((entry) => entry.kind === 'document_print')
     .map((entry) => JSON.parse(entry.bodyJson) as unknown);
 
   let result: SyncResult;
@@ -61,6 +95,9 @@ export async function pushOutbox(
             deviceId: config.deviceId,
             sales,
             cashMovements: movements,
+            sessions,
+            nonFiscalDocuments: nonFiscalDocumentsPayload,
+            documentPrints: documentPrintsPayload,
           }),
         },
         fetchImpl,
@@ -85,6 +122,33 @@ export async function pushOutbox(
   const movementResults = new Map(
     result.cashMovements.map((entry) => [entry.localMovementId, entry]),
   );
+  const sessionResults = new Map(
+    (result.sessions ?? []).map((entry) => [entry.localSessionId, entry]),
+  );
+  const documentResults = new Map(
+    (result.nonFiscalDocuments ?? []).map((entry) => [entry.localDocumentId, entry]),
+  );
+  const printResults = new Map(
+    (result.documentPrints ?? []).map((entry) => [entry.localPrintId, entry]),
+  );
+
+  function resultFor(kind: string, localId: string): SyncEntryResult | undefined {
+    switch (kind) {
+      case 'sale':
+        return saleResults.get(localId);
+      case 'cash_supply':
+      case 'cash_withdraw':
+        return movementResults.get(localId);
+      case 'cash_session':
+        return sessionResults.get(localId);
+      case 'non_fiscal_document':
+        return documentResults.get(localId);
+      case 'document_print':
+        return printResults.get(localId);
+      default:
+        return undefined;
+    }
+  }
   const now = new Date().toISOString();
   let synced = 0;
   let errors = 0;
@@ -92,10 +156,7 @@ export async function pushOutbox(
 
   db.transaction((tx) => {
     for (const entry of pending) {
-      const syncResult =
-        entry.kind === 'sale'
-          ? saleResults.get(entry.localId)
-          : movementResults.get(entry.localId);
+      const syncResult = resultFor(entry.kind, entry.localId);
       const accepted =
         syncResult?.status === 'accepted' || syncResult?.status === 'duplicate';
       const reason =
@@ -120,10 +181,28 @@ export async function pushOutbox(
           })
           .where(eq(localSales.localSaleId, entry.localId))
           .run();
-      } else if (accepted) {
+      } else if (
+        accepted &&
+        (entry.kind === 'cash_supply' || entry.kind === 'cash_withdraw')
+      ) {
         tx.update(cashMovements)
           .set({ synced: true })
           .where(eq(cashMovements.localMovementId, entry.localId))
+          .run();
+      } else if (accepted && entry.kind === 'cash_session') {
+        tx.update(cashSessions)
+          .set({ synced: true })
+          .where(eq(cashSessions.localSessionId, entry.localId))
+          .run();
+      } else if (accepted && entry.kind === 'non_fiscal_document') {
+        tx.update(nonFiscalDocuments)
+          .set({ synced: true })
+          .where(eq(nonFiscalDocuments.localDocumentId, entry.localId))
+          .run();
+      } else if (accepted && entry.kind === 'document_print') {
+        tx.update(documentPrints)
+          .set({ synced: true })
+          .where(eq(documentPrints.localPrintId, entry.localId))
           .run();
       }
 

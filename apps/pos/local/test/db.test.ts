@@ -64,10 +64,13 @@ test('migration creates every local POS table', async () => {
 
   assert.deepEqual(names, [
     'cash_movements',
+    'cash_sessions',
     'catalog_items',
     'certificate_vault',
     'device_config',
+    'document_prints',
     'local_sales',
+    'non_fiscal_documents',
     'number_ranges',
     'outbox',
     'stock_balances',

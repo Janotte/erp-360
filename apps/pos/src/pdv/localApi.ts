@@ -1,3 +1,5 @@
+import type { NonFiscalReceipt, ReceiptIssuer } from "./nonFiscalReceipt";
+
 const localBaseUrl = "http://127.0.0.1:47831";
 
 export type CatalogSearchItem = {
@@ -40,6 +42,43 @@ export type CashMovementResponse = {
   amount: number;
   amountCents: number;
   occurredAt: string;
+  receipt: NonFiscalReceipt;
+};
+
+export type CashMeansTotal = {
+  meansCode: string;
+  amount: number;
+};
+
+export type CashSessionSummary = {
+  cashSales: number;
+  supplies: number;
+  withdraws: number;
+  expected: number;
+  byMeans: CashMeansTotal[];
+};
+
+export type CashSessionView = {
+  localSessionId: string;
+  number: number;
+  status: "open" | "closed";
+  operatorName: string;
+  openingAmount: number;
+  openedAt: string;
+  closedAt: string | null;
+  countedAmount: number | null;
+  differenceAmount: number | null;
+  reconciledAt: string | null;
+  deviceCode: string | null;
+  summary: CashSessionSummary;
+};
+
+export type NonFiscalDocumentRow = {
+  localDocumentId: string;
+  number: number;
+  kind: "opening" | "supply" | "withdraw" | "reconciliation" | "closing";
+  issuedAt: string;
+  receipt: NonFiscalReceipt;
 };
 
 export type CashMovementRow = {
@@ -150,21 +189,85 @@ export async function catalogSearch(q: string): Promise<CatalogSearchItem[]> {
 
 export async function cashSupply(
   amountCents: number,
+  reason: string,
 ): Promise<CashMovementResponse> {
   return localRequest<CashMovementResponse>("/cash/supply", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ amountCents }),
+    body: JSON.stringify({ amountCents, reason }),
   });
 }
 
 export async function cashWithdraw(
   amountCents: number,
+  reason: string,
 ): Promise<CashMovementResponse> {
   return localRequest<CashMovementResponse>("/cash/withdraw", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ amountCents }),
+    body: JSON.stringify({ amountCents, reason }),
+  });
+}
+
+export async function openCashSession(input: {
+  openingAmountCents: number;
+  operatorName?: string;
+  issuer: ReceiptIssuer;
+}): Promise<{
+  localSessionId: string;
+  number: number;
+  receipt: NonFiscalReceipt;
+}> {
+  return localRequest("/cash/sessions/open", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchCashSession(): Promise<{
+  session: CashSessionView | null;
+}> {
+  return localRequest("/cash/session");
+}
+
+export async function reconcileCashSession(countedAmountCents: number): Promise<{
+  countedAmount: number;
+  differenceAmount: number;
+  summary: CashSessionSummary;
+  receipt: NonFiscalReceipt;
+}> {
+  return localRequest("/cash/sessions/reconcile", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ countedAmountCents }),
+  });
+}
+
+export async function closeCashSession(): Promise<{
+  status: string;
+  closedAt: string | null;
+  summary: CashSessionSummary;
+  receipt: NonFiscalReceipt;
+}> {
+  return localRequest("/cash/sessions/close", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+}
+
+export async function fetchCashDocuments(): Promise<NonFiscalDocumentRow[]> {
+  return localRequest("/cash/documents");
+}
+
+export async function reprintCashDocument(
+  localDocumentId: string,
+): Promise<{ receipt: NonFiscalReceipt; copyNumber: number }> {
+  return localRequest(`/cash/documents/${localDocumentId}/reprint`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
   });
 }
 

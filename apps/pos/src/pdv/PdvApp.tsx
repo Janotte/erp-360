@@ -16,7 +16,11 @@ import {
 } from "./localApi";
 import { openDanfePreview } from "./danfePreview";
 import { formatMoney, formatQty } from "./format";
+import { CashReconcileModal } from "./modals/CashReconcileModal";
+import { CashSummaryModal } from "./modals/CashSummaryModal";
 import { CloseCashModal } from "./modals/CloseCashModal";
+import { OpenCashModal } from "./modals/OpenCashModal";
+import { ReprintReceiptsModal } from "./modals/ReprintReceiptsModal";
 import { ConfirmCloseModal } from "./modals/ConfirmCloseModal";
 import { DiscountModal } from "./modals/DiscountModal";
 import { MenuModal, type MenuOption } from "./modals/MenuModal";
@@ -49,9 +53,13 @@ type ModalKind =
   | null
   | "paf"
   | "menu"
+  | "openCash"
   | "supply"
   | "withdraw"
+  | "cashSummary"
+  | "reconcile"
   | "closeCash"
+  | "reprintReceipt"
   | "paymentMethods"
   | "settings"
   | "confirmClose"
@@ -630,6 +638,9 @@ export function PdvApp() {
 
   function handleMenuSelect(option: MenuOption) {
     switch (option) {
+      case "openCash":
+        setModal("openCash");
+        return;
       case "reprintDanfe":
         closeModal();
         void handleReprintLastDanfe();
@@ -640,8 +651,17 @@ export function PdvApp() {
       case "withdraw":
         setModal("withdraw");
         return;
+      case "cashSummary":
+        setModal("cashSummary");
+        return;
+      case "reconcile":
+        setModal("reconcile");
+        return;
       case "closeCash":
         setModal("closeCash");
+        return;
+      case "reprintReceipt":
+        setModal("reprintReceipt");
         return;
       case "paymentMethods":
         setModal("paymentMethods");
@@ -791,6 +811,11 @@ export function PdvApp() {
         onSelect={handleMenuSelect}
         reprintEnabled={Boolean(lastLocalSaleId || lastDanfeHtml)}
       />
+      <OpenCashModal
+        open={modal === "openCash"}
+        onClose={closeModal}
+        onSuccess={(text) => showMessage(text)}
+      />
       <SupplyModal
         open={modal === "supply"}
         onClose={closeModal}
@@ -801,8 +826,19 @@ export function PdvApp() {
         onClose={closeModal}
         onSuccess={(text) => showMessage(text)}
       />
+      <CashSummaryModal open={modal === "cashSummary"} onClose={closeModal} />
+      <CashReconcileModal
+        open={modal === "reconcile"}
+        onClose={closeModal}
+        onSuccess={(text) => showMessage(text)}
+      />
       <CloseCashModal
         open={modal === "closeCash"}
+        onClose={closeModal}
+        onMessage={showMessage}
+      />
+      <ReprintReceiptsModal
+        open={modal === "reprintReceipt"}
         onClose={closeModal}
         onMessage={showMessage}
       />

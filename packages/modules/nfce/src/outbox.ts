@@ -13,6 +13,7 @@ export function toNfceSyncSalePayload(input: {
     occurredOn: draft.occurredOn,
     signedXml: input.signedXml,
     discountAmount: input.totals.discountAmount,
+    ...(draft.localSessionId ? { localSessionId: draft.localSessionId } : {}),
     items: draft.items.map((item) => ({
       lineNumber: item.lineNumber,
       itemId: item.itemId,

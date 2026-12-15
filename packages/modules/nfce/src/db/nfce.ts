@@ -14,6 +14,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -26,6 +27,19 @@ export const nfceDocumentStatusEnum = pgEnum('nfce_document_status', [
 export const nfceCashMovementTypeEnum = pgEnum('nfce_cash_movement_type', [
   'supply',
   'withdraw',
+]);
+
+export const nfceCashSessionStatusEnum = pgEnum('nfce_cash_session_status', [
+  'open',
+  'closed',
+]);
+
+export const nfceNonFiscalKindEnum = pgEnum('nfce_non_fiscal_kind', [
+  'opening',
+  'supply',
+  'withdraw',
+  'reconciliation',
+  'closing',
 ]);
 
 export const nfceDevices = pgTable(
@@ -95,6 +109,8 @@ export const nfceDocuments = pgTable(
     signedXml: text('signed_xml').notNull(),
     totalAmount: integer('total_amount').notNull(),
     discountAmount: integer('discount_amount').default(0).notNull(),
+    sessionId: uuid('session_id'),
+    localSessionId: varchar('local_session_id', { length: 64 }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [
@@ -186,6 +202,10 @@ export const nfceCashMovements = pgTable(
     localMovementId: varchar('local_movement_id', { length: 64 }).notNull(),
     type: nfceCashMovementTypeEnum('type').notNull(),
     amount: integer('amount').notNull(),
+    sessionId: uuid('session_id'),
+    localSessionId: varchar('local_session_id', { length: 64 }),
+    reason: varchar('reason', { length: 255 }),
+    meansCode: varchar('means_code', { length: 2 }),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
@@ -202,6 +222,126 @@ export const nfceCashMovements = pgTable(
       foreignColumns: [nfceDevices.id, nfceDevices.tenantId],
     }).onDelete('restrict'),
     check('nfce_cash_movements_amount_check', sql`${table.amount} > 0`),
+    check(
+      'nfce_cash_movements_means_code_check',
+      sql`${table.meansCode} is null or ${table.meansCode} ~ '^[0-9]{2}$'`,
+    ),
+  ],
+);
+
+export const nfceCashSessions = pgTable(
+  'nfce_cash_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...tenantColumns,
+    deviceId: uuid('device_id').notNull(),
+    localSessionId: varchar('local_session_id', { length: 64 }).notNull(),
+    number: integer('number').notNull(),
+    status: nfceCashSessionStatusEnum('status').notNull(),
+    operatorName: varchar('operator_name', { length: 120 }).notNull(),
+    openingAmount: integer('opening_amount').notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    countedAmount: integer('counted_amount'),
+    differenceAmount: integer('difference_amount'),
+    reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
+    issuerJson: text('issuer_json').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('nfce_cash_sessions_id_tenant_id_unique').on(table.id, table.tenantId),
+    unique('nfce_cash_sessions_tenant_device_local_unique').on(
+      table.tenantId,
+      table.deviceId,
+      table.localSessionId,
+    ),
+    unique('nfce_cash_sessions_tenant_device_number_unique').on(
+      table.tenantId,
+      table.deviceId,
+      table.number,
+    ),
+    foreignKey({
+      name: 'nfce_cash_sessions_device_tenant_fk',
+      columns: [table.deviceId, table.tenantId],
+      foreignColumns: [nfceDevices.id, nfceDevices.tenantId],
+    }).onDelete('restrict'),
+    uniqueIndex('nfce_cash_sessions_one_open_idx')
+      .on(table.tenantId, table.deviceId)
+      .where(sql`${table.status} = 'open'`),
+    check('nfce_cash_sessions_number_check', sql`${table.number} >= 1`),
+    check('nfce_cash_sessions_opening_check', sql`${table.openingAmount} >= 0`),
+    check(
+      'nfce_cash_sessions_counted_check',
+      sql`${table.countedAmount} is null or ${table.countedAmount} >= 0`,
+    ),
+  ],
+);
+
+export const nfceNonFiscalDocuments = pgTable(
+  'nfce_non_fiscal_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...tenantColumns,
+    deviceId: uuid('device_id').notNull(),
+    localDocumentId: varchar('local_document_id', { length: 64 }).notNull(),
+    sessionId: uuid('session_id'),
+    localSessionId: varchar('local_session_id', { length: 64 }).notNull(),
+    number: integer('number').notNull(),
+    kind: nfceNonFiscalKindEnum('kind').notNull(),
+    sourceLocalId: varchar('source_local_id', { length: 64 }),
+    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+    payloadJson: text('payload_json').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('nfce_non_fiscal_documents_id_tenant_id_unique').on(table.id, table.tenantId),
+    unique('nfce_non_fiscal_documents_tenant_device_local_unique').on(
+      table.tenantId,
+      table.deviceId,
+      table.localDocumentId,
+    ),
+    unique('nfce_non_fiscal_documents_tenant_device_number_unique').on(
+      table.tenantId,
+      table.deviceId,
+      table.number,
+    ),
+    foreignKey({
+      name: 'nfce_non_fiscal_documents_device_tenant_fk',
+      columns: [table.deviceId, table.tenantId],
+      foreignColumns: [nfceDevices.id, nfceDevices.tenantId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'nfce_non_fiscal_documents_session_tenant_fk',
+      columns: [table.sessionId, table.tenantId],
+      foreignColumns: [nfceCashSessions.id, nfceCashSessions.tenantId],
+    }).onDelete('restrict'),
+    check('nfce_non_fiscal_documents_number_check', sql`${table.number} >= 1`),
+  ],
+);
+
+export const nfceDocumentPrints = pgTable(
+  'nfce_document_prints',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...tenantColumns,
+    documentId: uuid('document_id').notNull(),
+    localPrintId: varchar('local_print_id', { length: 64 }).notNull(),
+    printedAt: timestamp('printed_at', { withTimezone: true }).notNull(),
+    copyNumber: integer('copy_number').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('nfce_document_prints_id_tenant_id_unique').on(table.id, table.tenantId),
+    unique('nfce_document_prints_tenant_local_unique').on(
+      table.tenantId,
+      table.localPrintId,
+    ),
+    foreignKey({
+      name: 'nfce_document_prints_document_tenant_fk',
+      columns: [table.documentId, table.tenantId],
+      foreignColumns: [nfceNonFiscalDocuments.id, nfceNonFiscalDocuments.tenantId],
+    }).onDelete('cascade'),
+    check('nfce_document_prints_copy_check', sql`${table.copyNumber} >= 1`),
   ],
 );
 

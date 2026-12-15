@@ -181,10 +181,13 @@ test('push sends pending sales and marks accepted rows as synced', async () => {
 
   const result = await pushOutbox(connection.db, fakeFetch);
 
-  assert.deepEqual(sentBody, {
+    assert.deepEqual(sentBody, {
     deviceId: '11111111-1111-4111-8111-111111111111',
     sales: [sale],
     cashMovements: [],
+    sessions: [],
+    nonFiscalDocuments: [],
+    documentPrints: [],
   });
   assert.deepEqual(result, { sent: 1, synced: 1, errors: 0, reasons: [] });
   assert.equal(
@@ -282,6 +285,22 @@ test('sign-and-queue consumes the local number and creates sale and outbox rows'
     db: connection.db,
     vaultSecret: secret,
   });
+
+  const opened = await server.inject({
+    method: 'POST',
+    url: '/cash/sessions/open',
+    payload: {
+      openingAmountCents: 0,
+      operatorName: 'Operador',
+      issuer: {
+        name: 'Mercado',
+        taxId: '12345678000195',
+        ie: '',
+        addressLine: '',
+      },
+    },
+  });
+  assert.equal(opened.statusCode, 201, opened.body);
 
   const response = await server.inject({
     method: 'POST',
